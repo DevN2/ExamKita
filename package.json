@@ -1,0 +1,31 @@
+{
+  "name": "examkita",
+  "version": "1.0.0",
+  "description": "Edulock (ExamKita) - Platform Ujian Online Secure Exam dengan Real-Time Monitoring",
+  "main": "server/app.js",
+  "scripts": {
+    "start": "node server/app.js",
+    "dev": "node server/app.js",
+    "init-db": "node server/db/init.js"
+  },
+  "keywords": [
+    "exam",
+    "secure-exam",
+    "edulock",
+    "examkita",
+    "online-test",
+    "rpl-upi"
+  ],
+  "author": "Kelompok 3 RPL UPI",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.11.4",
+    "socket.io": "^4.8.1"
+  }
+}
