@@ -97,6 +97,7 @@ const ExamRoom = {
 
       // 8. Pasang pelindung anti-curang
       this.attachAntiCheatGuards();
+      this.renderDynamicWatermark();
     } catch (err) {
       this.cleanup();
       Swal.fire({
@@ -632,6 +633,17 @@ const ExamRoom = {
     window.onkeydown = (e) => {
       const key = e.key.toLowerCase();
 
+    // --- Blokir PrintScreen & Snipping Tool (Win+Shift+S / Cmd+Shift+3/4/5) ---
+      if (
+        e.key === 'PrintScreen' ||
+        (e.metaKey && e.shiftKey && ['s', '3', '4', '5'].includes(key)) ||
+        (e.ctrlKey && e.shiftKey && key === 's')
+      ) {
+        e.preventDefault();
+        this.handleScreenshotAttempt('Peserta menekan shortcut screenshot.');
+        return false;
+      }
+
       // --- Blokir tombol F-keys ---
       // F5 (refresh), F12 (dev tools)
       if (e.key === 'F12' || e.key === 'F5') {
@@ -704,6 +716,20 @@ const ExamRoom = {
       return true;
     };
 
+    // 3b. Deteksi tombol PrintScreen pada keyup (khusus Windows)
+    window.onkeyup = (e) => {
+      if (e.key === 'PrintScreen' && !this.isSubmitted) {
+        this.handleScreenshotAttempt('Peserta menekan tombol PrintScreen.');
+      }
+    };
+
+    // 3c. Blokir percobaan Print halaman
+    window.onbeforeprint = () => {
+      if (!this.isSubmitted) {
+        this.handleScreenshotAttempt('Peserta mencoba mencetak (Print) halaman ujian.');
+      }
+    };
+  
     // 4. Deteksi Pindah Tab (visibilitychange)
     document.onvisibilitychange = () => {
       if (document.hidden && !this.isSubmitted) {
@@ -714,6 +740,7 @@ const ExamRoom = {
     // 5. Deteksi Jendela Kehilangan Fokus (blur)
     window.onblur = () => {
       if (!this.isSubmitted) {
+        this.showScreenshotShield();
         this.reportViolation('WINDOW_BLUR', 'Peserta membuka jendela / aplikasi lain.');
       }
     };
@@ -739,7 +766,52 @@ const ExamRoom = {
       }
     };
   },
+// Render watermark identitas peserta di seluruh layar ujian
+  renderDynamicWatermark() {
+    const container = document.getElementById('room-dynamic-watermark');
+    if (!container) return;
 
+    const user = (typeof API !== 'undefined' && API.getUser()) || {};
+    const label = `${user.name || 'PESERTA'} • ID:${user.id || '-'} • EDULOCK`;
+
+    container.innerHTML = Array(24)
+      .fill(`<span>${label}</span>`)
+      .join('');
+  },
+
+  // Tampilkan perisai hitam untuk menggagalkan screenshot
+  showScreenshotShield() {
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield && !this.isSubmitted) {
+      shield.classList.remove('hidden');
+    }
+  },
+
+  hideScreenshotShield() {
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield) shield.classList.add('hidden');
+    this.triggerFullscreen();
+    if (this.lockSystemKeyboard) this.lockSystemKeyboard();
+  },
+
+  // Tindak percobaan screenshot & timpa clipboard
+  async handleScreenshotAttempt(reason) {
+    if (this.isSubmitted) return;
+
+    // 1. Tutup layar soal seketika dengan perisai hitam
+    this.showScreenshotShield();
+
+    // 2. Timpa clipboard agar hasil PrintScreen tertimpa teks peringatan
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText('Dilarang mengambil screenshot selama ujian berlangsung (Edulock).');
+      }
+    } catch (e) {}
+
+    // 3. Laporkan pelanggaran ke pengawas
+    this.reportViolation('SCREENSHOT_ATTEMPT', reason);
+  },
+  
   reportViolation(type, notes) {
     if (!this.sessionId || this.isSubmitted) return;
     this.violationCount++;
@@ -843,6 +915,11 @@ const ExamRoom = {
     this.isGazeFrozen = false;
     const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
     if (freezeOverlay) freezeOverlay.classList.add('hidden');
+
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield) shield.classList.add('hidden');
+    const wm = document.getElementById('room-dynamic-watermark');
+    if (wm) wm.innerHTML = '';
 
     // Reset handlers
     window.oncontextmenu = null;
