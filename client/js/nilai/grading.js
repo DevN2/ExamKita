@@ -2,6 +2,7 @@
 const GradingManager = {
   currentExamId: null,
   currentSessionId: null,
+  currentStudentName: '',
 
   async openGrading(examId) {
     this.currentExamId = examId;
@@ -62,6 +63,7 @@ const GradingManager = {
     try {
       const res = await API.get(`/api/sessions/${sessionId}/score`);
       const { session, answers, violations } = res.data;
+      this.currentStudentName = session.student_name;
 
       let answersHtml = answers
         .map(
@@ -188,16 +190,23 @@ const GradingManager = {
       }
 
       container.innerHTML = `
-        <div class="bg-white rounded-xl p-5 border border-slate-200 mb-6 shadow-sm flex items-center justify-between">
+       <div class="bg-white rounded-xl p-5 border border-slate-200 mb-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 class="font-bold text-slate-800 text-lg">${session.student_name}</h3>
             <p class="text-xs text-slate-500">${session.student_email} | Status: <b class="text-indigo-600">${session.status}</b></p>
           </div>
-          <div class="text-right">
-            <span class="text-xs text-slate-400 block">Nilai Akhir Saat Ini</span>
-            <span class="text-3xl font-extrabold text-emerald-600" id="display-final-score">
-              ${session.final_score !== null ? session.final_score : '-'}
-            </span>
+          <div class="flex items-center gap-4">
+            <div class="text-right">
+              <span class="text-xs text-slate-400 block">Nilai Akhir Saat Ini</span>
+              <span class="text-3xl font-extrabold text-emerald-600" id="display-final-score">
+                ${session.final_score !== null ? session.final_score : '-'}
+              </span>
+            </div>
+            <button onclick="GradingManager.deleteSession(${session.id})"
+              class="px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+              title="Hapus semua jawaban dan reset sesi peserta ini">
+              <i class="fa-regular fa-trash-can"></i> Hapus Jawaban
+            </button>
           </div>
         </div>
 
@@ -225,6 +234,41 @@ const GradingManager = {
       return;
     }
 
+    async deleteSession(sessionId) {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Hapus Jawaban Peserta?',
+      html: `Semua jawaban, nilai, dan log ujian milik <b>${this.currentStudentName}</b> akan dihapus permanen. Peserta dapat mengerjakan ulang ujian ini jika jadwal masih berlangsung.`,
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Ya, Hapus Jawaban',
+      cancelButtonText: 'Batal'
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    try {
+      await API.delete(`/api/sessions/${sessionId}`);
+      await Swal.fire({
+        icon: 'success',
+        title: 'Berhasil Dihapus',
+        text: 'Jawaban dan sesi ujian peserta telah dihapus.',
+        timer: 1500,
+        showConfirmButton: false
+      });
+
+      this.currentSessionId = null;
+      this.currentStudentName = '';
+      await this.openGrading(this.currentExamId);
+    } catch (err) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Menghapus',
+        text: err.message || 'Terjadi kesalahan saat menghapus jawaban peserta.'
+      });
+    }
+  }
     try {
       const res = await API.put(`/api/answers/${answerId}/grade`, { essay_score: scoreVal });
       Swal.fire({
