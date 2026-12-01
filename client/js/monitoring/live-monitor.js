@@ -1,5 +1,37 @@
 // Live Anti-Cheat Monitoring Dashboard (Deva - FR-04)
 const LiveMonitor = {
+  async deleteSession(sessionId) {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Hapus Jawaban Peserta?',
+      text: 'Jawaban, nilai, tangkapan kamera, dan log pelanggaran sesi ini akan dihapus permanen.',
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Ya, Hapus',
+      cancelButtonText: 'Batal'
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    try {
+      await API.delete(`/api/sessions/${sessionId}`);
+      Swal.fire({
+        icon: 'success',
+        title: 'Terhapus',
+        text: 'Jawaban peserta berhasil dihapus.',
+        timer: 1500,
+        showConfirmButton: false
+      });
+      await this.fetchMonitoringData(false);
+    } catch (err) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Menghapus',
+        text: err.message
+      });
+    }
+  },
   currentExamId: null,
   pollTimer: null,
 
@@ -69,6 +101,35 @@ const LiveMonitor = {
           <i class="fa-solid fa-user-clock text-3xl mb-2"></i>
           <p>Belum ada peserta yang memulai sesi ujian ini.</p>
         </div>`;
+
+      <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+          <span class="px-2 py-0.5 rounded-full font-semibold text-[11px] ${
+            s.status === 'IN_PROGRESS'
+              ? 'bg-blue-100 text-blue-700 animate-pulse'
+              : s.status === 'GRADED'
+              ? 'bg-emerald-100 text-emerald-700'
+              : s.status === 'UNDER_REVIEW'
+              ? 'bg-amber-100 text-amber-700'
+              : 'bg-slate-100 text-slate-600'
+          }">
+            ${s.status}
+          </span>
+
+          <div class="flex items-center gap-2">
+            <span class="text-slate-400 text-[11px]">
+              Mulai: ${s.started_at ? new Date(s.started_at).toLocaleTimeString('id-ID') : '-'}
+            </span>
+            ${
+              ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)
+                ? `<button onclick="LiveMonitor.deleteSession(${s.session_id})"
+                     class="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
+                     title="Hapus Jawaban Peserta">
+                     <i class="fa-regular fa-trash-can"></i>
+                   </button>`
+                : ''
+            }
+          </div>
+        </div>
       return;
     }
 
