@@ -224,7 +224,7 @@ module.exports = {
   getSessionScore,
   gradeEssayAnswer,
   exportExamReport,
-  getMyResults
+  getMyResults,
   deleteSession
 };
 

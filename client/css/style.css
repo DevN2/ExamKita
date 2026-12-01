@@ -56,3 +56,26 @@ body {
   -ms-user-select: none;
   user-select: none;
 }
+
+#room-dynamic-watermark {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: space-evenly;
+  justify-items: center;
+  gap: 2.5rem 1.5rem;
+  padding: 2rem;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#room-dynamic-watermark span {
+  display: inline-block;
+  transform: rotate(-22deg);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(15, 23, 42, 0.06);
+}

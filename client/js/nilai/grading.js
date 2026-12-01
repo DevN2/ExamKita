@@ -228,7 +228,23 @@ const GradingManager = {
       return;
     }
 
-    async deleteSession(sessionId) {
+    try {
+      const res = await API.put(`/api/answers/${answerId}/grade`, { essay_score: scoreVal });
+      Swal.fire({
+        icon: 'success',
+        title: 'Nilai Esai Tersimpan',
+        text: `Status sesi: ${res.data.sessionStatus} | Nilai total: ${res.data.finalScore}`,
+        timer: 1500,
+        showConfirmButton: false
+      });
+
+      this.loadSessionDetails(this.currentSessionId);
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message });
+    }
+  },
+
+  async deleteSession(sessionId) {
     const confirm = await Swal.fire({
       icon: 'warning',
       title: 'Hapus Jawaban Peserta?',
@@ -261,21 +277,6 @@ const GradingManager = {
         title: 'Gagal Menghapus',
         text: err.message || 'Terjadi kesalahan saat menghapus jawaban peserta.'
       });
-    }
-  }
-    try {
-      const res = await API.put(`/api/answers/${answerId}/grade`, { essay_score: scoreVal });
-      Swal.fire({
-        icon: 'success',
-        title: 'Nilai Esai Tersimpan',
-        text: `Status sesi: ${res.data.sessionStatus} | Nilai total: ${res.data.finalScore}`,
-        timer: 1500,
-        showConfirmButton: false
-      });
-
-      this.loadSessionDetails(this.currentSessionId);
-    } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message });
     }
   }
 };
