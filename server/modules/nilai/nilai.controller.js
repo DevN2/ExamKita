@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
@@ -233,4 +235,67 @@ module.exports = {
   gradeEssayAnswer,
   exportExamReport,
   getMyResults
+  deleteSession
 };
+
+// 5. Hapus Sesi & Jawaban Peserta (Admin & Penyelenggara)
+async function deleteSession(req, res) {
+  try {
+    const sessionId = req.params.id;
+
+    // Pastikan sesi ada
+    const sessions = await db.query(
+      'SELECT id, exam_id, user_id, status FROM exam_sessions WHERE id = ?',
+      [sessionId]
+    );
+
+    if (sessions.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Sesi ujian peserta tidak ditemukan.'
+      });
+    }
+
+    const session = sessions[0];
+
+    // Ambil daftar file capture webcam agar ikut dibersihkan dari disk
+    const captures = await db.query(
+      'SELECT image_url FROM captures WHERE session_id = ?',
+      [sessionId]
+    );
+
+    // Hapus sesi (otomatis menghapus answers, violations, dan captures via ON DELETE CASCADE)
+    await db.query('DELETE FROM exam_sessions WHERE id = ?', [sessionId]);
+
+    // Hapus file gambar capture fisik jika ada
+    const capturesDir = path.join(__dirname, '../../uploads/captures');
+    for (const cap of captures) {
+      if (!cap.image_url) continue;
+      const filePath = path.join(capturesDir, path.basename(cap.image_url));
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch (fileErr) {
+          console.warn('Gagal menghapus file capture:', filePath, fileErr.message);
+        }
+      }
+    }
+
+    // Beri tahu dashboard monitoring secara realtime
+    emitToExam(session.exam_id, 'session:update', {
+      sessionId: Number(sessionId),
+      deleted: true
+    });
+
+    return res.json({
+      success: true,
+      message: 'Jawaban dan sesi ujian peserta berhasil dihapus.'
+    });
+  } catch (error) {
+    console.error('Delete session error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal menghapus jawaban peserta.'
+    });
+  }
+}
