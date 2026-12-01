@@ -681,7 +681,25 @@
           <p class="text-[10px] text-slate-500 mt-6">Ujian akan otomatis dilanjutkan saat pandangan Anda kembali fokus ke depan.</p>
         </div>
       </div>
+      <!-- [DITAMBAHKAN] Watermark Dinamis Identitas Peserta -->
+      <div id="room-dynamic-watermark" class="absolute inset-0 z-[30] pointer-events-none"></div>
 
+      <!-- [DITAMBAHKAN] Perisai Hitam Anti-Screenshot -->
+      <div id="room-screenshot-shield" class="hidden absolute inset-0 z-[60] bg-black flex items-center justify-center p-6 text-center">
+        <div class="max-w-md w-full bg-slate-900 border border-rose-700 p-8 rounded-2xl shadow-2xl">
+          <div class="w-16 h-16 rounded-2xl bg-rose-600/20 text-rose-500 flex items-center justify-center mx-auto mb-4 text-3xl">
+            <i class="fa-solid fa-camera-retro"></i>
+          </div>
+          <h3 class="text-xl font-extrabold text-white mb-2">Layar Disembunyikan!</h3>
+          <p class="text-xs text-slate-300 mb-6 leading-relaxed">
+            Terdeteksi percobaan tangkapan layar (screenshot) atau perpindahan jendela. Aktivitas ini telah dicatat dan dikirim ke pengawas.
+          </p>
+          <button onclick="ExamRoom.hideScreenshotShield()" class="w-full py-3 px-4 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-sm transition-all">
+            Saya Mengerti, Lanjutkan Ujian
+          </button>
+        </div>
+      </div>
+    
     </section>
 
     <!-- ========================================================== -->
