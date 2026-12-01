@@ -2,222 +2,299 @@ const GradingManager = {
   currentExamId: null,
   currentSessionId: null,
   currentStudentName: '',
+  submittableSessions: [],
+  currentSessionPayload: null,
+  currentQuestionIdx: 0,
+
+  async initFromSidebar() {
+    const selectEl = document.getElementById('grading-exam-select');
+    try {
+      const res = await API.get('/api/exams');
+      const exams = res.data || [];
+      if (selectEl) {
+        selectEl.innerHTML = exams.length
+          ? exams.map((e) => `<option value="${e.id}">${e.title}</option>`).join('')
+          : '<option value="">Belum ada ujian</option>';
+      }
+
+      if (exams.length === 0) {
+        document.getElementById('grading-students-list').innerHTML =
+          '<p class="text-center py-6 text-xs text-slate-400">Belum ada ujian.</p>';
+        document.getElementById('grading-content-area').innerHTML =
+          '<div class="text-center py-12 text-slate-400 text-sm">Buat ujian terlebih dahulu untuk mulai menilai.</div>';
+        return;
+      }
+
+      const targetId = this.currentExamId && exams.some((e) => Number(e.id) === Number(this.currentExamId))
+        ? this.currentExamId
+        : exams[0].id;
+      if (selectEl) selectEl.value = String(targetId);
+      await this.openGrading(targetId);
+    } catch (err) {
+      console.error('Grading init error:', err);
+    }
+  },
 
   async openGrading(examId) {
-    this.currentExamId = examId;
+    if (!examId) return;
+    this.currentExamId = Number(examId);
     App.showView('view-grading-manager');
 
-    const sessionsSelect = document.getElementById('grading-session-select');
-    sessionsSelect.innerHTML = '<option value="">-- Pilih Peserta Ujian --</option>';
+    const examSelect = document.getElementById('grading-exam-select');
+    if (examSelect && (!examSelect.options.length || examSelect.value !== String(examId))) {
+      try {
+        const examsRes = await API.get('/api/exams');
+        const exams = examsRes.data || [];
+        examSelect.innerHTML = exams.map((e) => `<option value="${e.id}">${e.title}</option>`).join('');
+        examSelect.value = String(examId);
+      } catch (e) {}
+    }
+
+    const studentsList = document.getElementById('grading-students-list');
+    if (studentsList) {
+      studentsList.innerHTML = '<p class="text-center py-6 text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Memuat peserta...</p>';
+    }
 
     try {
       const res = await API.get(`/api/exams/${examId}/monitor`);
-      const { sessions } = res.data;
+      const { exam, sessions } = res.data;
 
-      const submittableSessions = sessions.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status));
+      const metaEl = document.getElementById('grading-exam-meta');
+      if (metaEl && exam) {
+        metaEl.innerText = `${exam.title} • ${new Date(exam.start_time).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} • ${exam.duration_minutes} Menit`;
+      }
 
-      if (submittableSessions.length === 0) {
+      this.submittableSessions = (sessions || []).filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status));
+
+      if (this.submittableSessions.length === 0) {
+        if (studentsList) {
+          studentsList.innerHTML = '<p class="text-center py-6 text-xs text-slate-400">Belum ada peserta mengumpulkan.</p>';
+        }
+        document.getElementById('grading-question-nav-bar').innerHTML = '';
         document.getElementById('grading-content-area').innerHTML = `
-          <div class="text-center py-12 bg-white rounded-xl border border-dashed border-slate-300 text-slate-500">
+          <div class="text-center py-14 text-slate-500">
             <i class="fa-solid fa-hourglass-half text-3xl text-slate-300 mb-2"></i>
-            <p class="font-medium">Belum ada peserta yang mengumpulkan ujian ini.</p>
+            <p class="font-bold text-sm">Belum ada peserta yang mengumpulkan ujian ini.</p>
             <p class="text-xs text-slate-400 mt-1">Peserta harus mengerjakan dan mengirimkan ujian terlebih dahulu.</p>
           </div>`;
         return;
       }
 
-      sessionsSelect.innerHTML = '<option value="">-- Pilih Peserta Ujian --</option>' + submittableSessions
-        .map(
-          (s) =>
-            `<option value="${s.session_id}">${s.student_name} (${s.status} - Nilai: ${
-              s.final_score !== null ? s.final_score : 'Belum Lengkap'
-            })</option>`
-        )
-        .join('');
+      const targetSessionId = this.currentSessionId && this.submittableSessions.some((s) => Number(s.session_id) === Number(this.currentSessionId))
+        ? this.currentSessionId
+        : this.submittableSessions[0].session_id;
 
-      if (submittableSessions.length > 0) {
-        sessionsSelect.value = submittableSessions[0].session_id;
-        this.loadSessionDetails(submittableSessions[0].session_id);
-      }
+      this.currentSessionId = targetSessionId;
+      this.renderStudentsList();
+      await this.loadSessionDetails(targetSessionId);
     } catch (err) {
       console.error('Error loading grading sessions:', err);
       document.getElementById('grading-content-area').innerHTML = `
-        <div class="text-center py-12 bg-white rounded-xl border border-dashed border-rose-200 text-rose-500">
-          <i class="fa-solid fa-triangle-exclamation text-3xl text-rose-300 mb-2"></i>
-          <p class="font-medium">Gagal memuat data sesi ujian.</p>
-          <p class="text-xs text-rose-400 mt-1">${err.message || 'Terjadi kesalahan pada server.'}</p>
+        <div class="text-center py-12 text-rose-500 text-sm">
+          Gagal memuat data sesi ujian: ${err.message}
         </div>`;
     }
   },
 
+  renderStudentsList() {
+    const studentsList = document.getElementById('grading-students-list');
+    if (!studentsList) return;
+
+    studentsList.innerHTML = this.submittableSessions
+      .map((s) => {
+        const isSelected = Number(s.session_id) === Number(this.currentSessionId);
+        const isGraded = s.status === 'GRADED';
+        const pill = isGraded
+          ? `<span class="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-500">Nilai ${s.final_score !== null ? Math.round(Number(s.final_score)) : '-'}</span>`
+          : `<span class="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#fef3c7] text-[#a16207] border border-amber-400">Belum dinilai</span>`;
+
+        return `
+          <div onclick="GradingManager.loadSessionDetails(${s.session_id})"
+            class="py-3 px-2 cursor-pointer flex items-center justify-between gap-2 rounded-lg transition-colors ${
+              isSelected ? 'bg-[#eef5fc]' : 'hover:bg-slate-50'
+            }">
+            <div class="flex items-stretch gap-2.5 min-w-0">
+              <span class="w-1 rounded-full ${isSelected ? 'bg-[#1967ab]' : isGraded ? 'bg-emerald-500' : 'bg-rose-500'} shrink-0"></span>
+              <div class="min-w-0">
+                <p class="font-bold text-xs text-slate-900 truncate">${s.student_name}</p>
+                <p class="text-[10px] text-slate-400 truncate">${s.student_email}</p>
+              </div>
+            </div>
+            <div class="shrink-0">${pill}</div>
+          </div>
+        `;
+      })
+      .join('');
+  },
+
   async loadSessionDetails(sessionId) {
     if (!sessionId) return;
-    this.currentSessionId = sessionId;
+    this.currentSessionId = Number(sessionId);
+    this.renderStudentsList();
 
     const container = document.getElementById('grading-content-area');
     container.innerHTML = '<div class="text-center py-12 text-slate-400"><i class="fa-solid fa-spinner fa-spin text-2xl"></i></div>';
 
     try {
       const res = await API.get(`/api/sessions/${sessionId}/score`);
-      const { session, answers, violations } = res.data;
-      this.currentStudentName = session.student_name;
+      this.currentSessionPayload = res.data;
+      this.currentStudentName = res.data.session.student_name;
 
-      let answersHtml = answers
-        .map(
-          (a, idx) => `
-            <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
-              <div class="flex items-center justify-between mb-2">
-                <span class="font-bold text-xs px-2.5 py-0.5 rounded ${
-                  a.question_type === 'MULTIPLE_CHOICE' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'
-                }">
-                  Soal #${idx + 1} (${a.question_type === 'MULTIPLE_CHOICE' ? 'Pilihan Ganda' : 'Esai'})
-                </span>
-                <span class="text-xs text-slate-400">Bobot: <b>${a.weight} Poin</b></span>
-              </div>
-
-              <p class="text-slate-800 font-medium mb-3">${a.question_text}</p>
-
-              <!-- Jawaban Peserta -->
-              <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs mb-3">
-                <span class="text-slate-400 block mb-1 font-semibold">Jawaban Peserta:</span>
-                <p class="text-slate-800 font-medium text-sm whitespace-pre-wrap">${a.student_answer || '<i class="text-slate-400">Tidak dijawab</i>'}</p>
-              </div>
-
-              ${
-                a.question_type === 'MULTIPLE_CHOICE'
-                  ? `
-                <div class="flex items-center gap-2 text-xs">
-                  <span class="text-slate-500">Kunci Jawaban: <b>${a.correct_answer}</b></span>
-                  <span class="ml-auto font-bold px-2 py-0.5 rounded ${
-                    a.is_correct ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                  }">
-                    ${a.is_correct ? '<i class="fa-solid fa-check mr-1"></i> Benar (' + a.weight + ' Poin)' : '<i class="fa-solid fa-xmark mr-1"></i> Salah (0 Poin)'}
-                  </span>
-                </div>
-              `
-                  : `
-                <!-- Form Penilaian Esai -->
-                <div class="pt-3 border-t border-slate-100">
-                  <div class="flex items-center gap-3">
-                    <div class="flex-1">
-                      <label class="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Beri Nilai Esai (Maksimal: ${a.weight} Poin):
-                      </label>
-                      <input type="number" min="0" max="${a.weight}" step="0.5" id="grade-input-${a.answer_id}"
-                        value="${a.essay_score !== null && a.essay_score !== undefined ? a.essay_score : ''}"
-                        class="w-full text-xs px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                        placeholder="Contoh: ${a.weight * 0.8}">
-                    </div>
-                    <button onclick="GradingManager.saveGrade(${a.answer_id}, ${a.weight})" class="mt-4 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
-                      <i class="fa-solid fa-floppy-disk mr-1"></i> Simpan Nilai
-                    </button>
-                  </div>
-                </div>
-              `
-              }
-            </div>
-          `
-        )
-        .join('');
-
-      let violationsHtml = '';
-      if (violations && violations.length > 0) {
-        const violationTypeLabels = {
-          'TAB_LEFT': { label: 'Pindah Tab', icon: 'fa-window-restore', color: 'text-amber-600 bg-amber-50 border-amber-200' },
-          'WINDOW_BLUR': { label: 'Keluar Jendela', icon: 'fa-arrow-right-from-bracket', color: 'text-orange-600 bg-orange-50 border-orange-200' },
-          'FULLSCREEN_EXIT': { label: 'Keluar Fullscreen', icon: 'fa-compress', color: 'text-rose-600 bg-rose-50 border-rose-200' },
-          'LOOKING_AWAY': { label: 'Menoleh', icon: 'fa-eye-slash', color: 'text-red-600 bg-red-50 border-red-200' },
-          'FACE_NOT_DETECTED': { label: 'Wajah Hilang', icon: 'fa-user-slash', color: 'text-pink-600 bg-pink-50 border-pink-200' },
-          'NO_CAMERA_ACCESS': { label: 'Kamera Ditolak', icon: 'fa-video-slash', color: 'text-gray-600 bg-gray-50 border-gray-200' }
-        };
-
-        const violationRows = violations.map((v, idx) => {
-          const info = violationTypeLabels[v.violation_type] || { label: v.violation_type, icon: 'fa-circle-exclamation', color: 'text-slate-600 bg-slate-50 border-slate-200' };
-          const time = v.occurred_at ? new Date(v.occurred_at).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '-';
-
-          return `
-            <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
-              <td class="py-2 px-3 text-slate-400 font-mono">${idx + 1}</td>
-              <td class="py-2 px-3">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${info.color}">
-                  <i class="fa-solid ${info.icon}"></i> ${info.label}
-                </span>
-              </td>
-              <td class="py-2 px-3 text-slate-600">${v.notes || '-'}</td>
-              <td class="py-2 px-3 text-slate-400 font-mono text-[11px]">${time}</td>
-            </tr>
-          `;
-        }).join('');
-
-        violationsHtml = `
-          <div class="mt-8 bg-white rounded-xl border border-rose-200 shadow-sm overflow-hidden">
-            <div class="bg-rose-50 px-5 py-3 border-b border-rose-200 flex items-center gap-2">
-              <i class="fa-solid fa-triangle-exclamation text-rose-600"></i>
-              <h4 class="font-bold text-rose-800 text-sm">Log Pelanggaran Peserta</h4>
-              <span class="ml-auto text-xs font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white">${violations.length} Pelanggaran</span>
-            </div>
-            <div class="max-h-80 overflow-y-auto">
-              <table class="w-full text-left">
-                <thead class="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold sticky top-0">
-                  <tr>
-                    <th class="py-2 px-3 w-10">No</th>
-                    <th class="py-2 px-3 w-36">Jenis</th>
-                    <th class="py-2 px-3">Keterangan</th>
-                    <th class="py-2 px-3 w-28">Waktu</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${violationRows}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        `;
-      } else {
-        violationsHtml = `
-          <div class="mt-8 bg-emerald-50 rounded-xl border border-emerald-200 p-5 text-center">
-            <i class="fa-solid fa-shield-check text-emerald-400 text-2xl mb-2"></i>
-            <p class="text-emerald-700 font-semibold text-sm">Tidak Ada Pelanggaran</p>
-            <p class="text-emerald-500 text-xs mt-1">Peserta ini tidak memiliki catatan pelanggaran selama ujian.</p>
-          </div>
-        `;
+      const answers = res.data.answers || [];
+      const firstUngradedEssayIdx = answers.findIndex((a) => a.question_type === 'ESSAY' && (a.essay_score === null || a.essay_score === undefined));
+      if (this.currentQuestionIdx >= answers.length) {
+        this.currentQuestionIdx = firstUngradedEssayIdx >= 0 ? firstUngradedEssayIdx : 0;
       }
 
-      container.innerHTML = `
-       <div class="bg-white rounded-xl p-5 border border-slate-200 mb-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h3 class="font-bold text-slate-800 text-lg">${session.student_name}</h3>
-            <p class="text-xs text-slate-500">${session.student_email} | Status: <b class="text-indigo-600">${session.status}</b></p>
-          </div>
-          <div class="flex items-center gap-4">
-            <div class="text-right">
-              <span class="text-xs text-slate-400 block">Nilai Akhir Saat Ini</span>
-              <span class="text-3xl font-extrabold text-emerald-600" id="display-final-score">
-                ${session.final_score !== null ? session.final_score : '-'}
-              </span>
-            </div>
-            <button onclick="GradingManager.deleteSession(${session.id})"
-              class="px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-              title="Hapus semua jawaban dan reset sesi peserta ini">
-              <i class="fa-regular fa-trash-can"></i> Hapus Jawaban
-            </button>
-          </div>
-        </div>
-
-        <div class="space-y-4">
-          ${answersHtml}
-        </div>
-
-        ${violationsHtml}
-      `;
+      this.renderQuestionNavPills();
+      this.renderGradingEditor();
     } catch (err) {
-      container.innerHTML = `<div class="text-center text-red-500 py-6">${err.message}</div>`;
+      container.innerHTML = `<div class="text-center text-rose-500 py-8 text-xs">${err.message}</div>`;
     }
   },
 
-  async saveGrade(answerId, maxWeight) {
+  renderQuestionNavPills() {
+    const bar = document.getElementById('grading-question-nav-bar');
+    if (!bar || !this.currentSessionPayload) return;
+
+    const answers = this.currentSessionPayload.answers || [];
+    bar.innerHTML = answers
+      .map((a, idx) => {
+        const isCurrent = idx === this.currentQuestionIdx;
+        const isEssay = a.question_type === 'ESSAY';
+        return `
+          <button type="button" onclick="GradingManager.selectQuestionIndex(${idx})"
+            class="px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+              isCurrent
+                ? 'examkita-btn-primary shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }">
+            Soal ${idx + 1} <span class="opacity-75">${isEssay ? 'ESAI' : 'PG'}</span>
+          </button>
+        `;
+      })
+      .join('');
+  },
+
+  selectQuestionIndex(idx) {
+    this.currentQuestionIdx = idx;
+    this.renderQuestionNavPills();
+    this.renderGradingEditor();
+  },
+
+  renderGradingEditor() {
+    const container = document.getElementById('grading-content-area');
+    if (!container || !this.currentSessionPayload) return;
+
+    const { session, answers, violations } = this.currentSessionPayload;
+    if (!answers || answers.length === 0) {
+      container.innerHTML = '<div class="text-center py-10 text-slate-400 text-sm">Tidak ada butir soal pada ujian ini.</div>';
+      return;
+    }
+
+    const idx = Math.max(0, Math.min(this.currentQuestionIdx, answers.length - 1));
+    this.currentQuestionIdx = idx;
+    const a = answers[idx];
+    const submittedStr = session.submitted_at
+      ? new Date(session.submitted_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
+      : '-';
+
+    const isEssay = a.question_type === 'ESSAY';
+    const essayScoreVal = a.essay_score !== null && a.essay_score !== undefined ? a.essay_score : '';
+
+    container.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">${session.student_name}</h3>
+          <p class="text-xs text-slate-500">
+            ${session.student_email} • Dikumpulkan ${submittedStr} • Skor Akhir:
+            <b class="text-[#1967ab]" id="display-final-score">${session.final_score !== null ? session.final_score : 'Menunggu Koreksi'}</b>
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="px-3 py-1 rounded-full text-xs font-bold ${violations && violations.length ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
+            ${violations ? violations.length : 0} Pelanggaran
+          </span>
+          <button type="button" onclick="GradingManager.deleteSession(${session.id})"
+            class="px-3 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5">
+            <i class="fa-regular fa-trash-can"></i> Hapus Jawaban
+          </button>
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-[#1967ab]">
+            Soal No ${idx + 1} dari ${answers.length} — ${isEssay ? 'Esai' : 'Pilihan Ganda'} — ${a.weight} Poin
+          </span>
+          ${
+            !isEssay
+              ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${a.is_correct ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                   ${a.is_correct ? `Benar (+${a.weight} Poin)` : 'Salah (0 Poin)'}
+                 </span>`
+              : ''
+          }
+        </div>
+        <p class="font-lora text-base font-bold text-slate-900 leading-relaxed mb-4">${a.question_text}</p>
+      </div>
+
+      <div class="mb-5">
+        <p class="text-xs font-bold text-[#1967ab] mb-1.5">Jawaban Peserta</p>
+        <div class="p-4 rounded-xl border border-[#1967ab]/40 bg-[#f8fbff] text-sm text-slate-800 whitespace-pre-wrap min-h-[90px]">${
+          a.student_answer && String(a.student_answer).trim() !== ''
+            ? a.student_answer
+            : '<span class="italic text-slate-400">Tidak dijawab</span>'
+        }</div>
+        ${
+          !isEssay
+            ? `<p class="text-xs text-slate-500 mt-2">Kunci Jawaban Benar: <b class="text-emerald-700">${a.correct_answer || '-'}</b></p>`
+            : a.correct_answer
+            ? `<p class="text-xs text-slate-500 mt-2">Panduan Jawaban: <b>${a.correct_answer}</b></p>`
+            : ''
+        }
+      </div>
+
+      ${
+        isEssay
+          ? `
+        <div class="flex flex-wrap items-center justify-end gap-3 mb-5">
+          <span class="text-sm font-extrabold text-[#1967ab]">NILAI</span>
+          <div class="flex items-center border border-[#1967ab] rounded-lg overflow-hidden bg-white">
+            <input type="number" min="0" max="${a.weight}" step="0.5" id="grade-input-${a.answer_id}"
+              value="${essayScoreVal}"
+              class="w-20 px-3 py-1.5 text-center font-bold text-sm outline-none"
+              placeholder="0">
+            <span class="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 border-l border-slate-300">/ ${a.weight} Poin</span>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      <div class="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+        <button type="button" onclick="GradingManager.selectQuestionIndex(${idx - 1})" ${idx === 0 ? 'disabled' : ''}
+          class="px-5 py-2 rounded-xl border border-[#1967ab] text-[#1967ab] hover:bg-sky-50 disabled:opacity-40 text-xs font-bold">
+          Sebelumnya
+        </button>
+
+        ${
+          isEssay && a.answer_id
+            ? `<button type="button" onclick="GradingManager.saveGradeAndNext(${a.answer_id}, ${a.weight})"
+                 class="px-5 py-2 rounded-xl examkita-btn-primary text-xs font-bold shadow-sm">
+                 ${idx < answers.length - 1 ? 'Simpan dan berikutnya' : 'Simpan Nilai'}
+               </button>`
+            : `<button type="button" onclick="GradingManager.selectQuestionIndex(${idx + 1})" ${idx >= answers.length - 1 ? 'disabled' : ''}
+                 class="px-5 py-2 rounded-xl examkita-btn-primary disabled:opacity-40 text-xs font-bold shadow-sm">
+                 Berikutnya
+               </button>`
+        }
+      </div>
+    `;
+  },
+
+  async saveGradeAndNext(answerId, maxWeight) {
     const input = document.getElementById(`grade-input-${answerId}`);
-    const scoreVal = parseFloat(input.value);
+    const scoreVal = parseFloat(input ? input.value : '');
 
     if (isNaN(scoreVal) || scoreVal < 0 || scoreVal > maxWeight) {
       Swal.fire({
@@ -230,15 +307,33 @@ const GradingManager = {
 
     try {
       const res = await API.put(`/api/answers/${answerId}/grade`, { essay_score: scoreVal });
+      const curAnswers = this.currentSessionPayload.answers || [];
+      if (curAnswers[this.currentQuestionIdx]) {
+        curAnswers[this.currentQuestionIdx].essay_score = scoreVal;
+      }
+      this.currentSessionPayload.session.final_score = res.data.finalScore;
+      this.currentSessionPayload.session.status = res.data.sessionStatus;
+
+      const sRow = this.submittableSessions.find((s) => Number(s.session_id) === Number(this.currentSessionId));
+      if (sRow) {
+        sRow.final_score = res.data.finalScore;
+        sRow.status = res.data.sessionStatus;
+      }
+      this.renderStudentsList();
+
       Swal.fire({
         icon: 'success',
         title: 'Nilai Esai Tersimpan',
-        text: `Status sesi: ${res.data.sessionStatus} | Nilai total: ${res.data.finalScore}`,
-        timer: 1500,
+        text: `Status: ${res.data.sessionStatus} | Nilai Total: ${res.data.finalScore}`,
+        timer: 1200,
         showConfirmButton: false
       });
 
-      this.loadSessionDetails(this.currentSessionId);
+      if (this.currentQuestionIdx < curAnswers.length - 1) {
+        this.currentQuestionIdx++;
+      }
+      this.renderQuestionNavPills();
+      this.renderGradingEditor();
     } catch (err) {
       Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message });
     }
@@ -248,7 +343,7 @@ const GradingManager = {
     const confirm = await Swal.fire({
       icon: 'warning',
       title: 'Hapus Jawaban Peserta?',
-      html: `Semua jawaban, nilai, dan log ujian milik <b>${this.currentStudentName}</b> akan dihapus permanen. Peserta dapat mengerjakan ulang ujian ini jika jadwal masih berlangsung.`,
+      html: `Semua jawaban, nilai, dan log ujian milik <b>${this.currentStudentName}</b> akan dihapus permanen.`,
       showCancelButton: true,
       confirmButtonColor: '#e11d48',
       cancelButtonColor: '#64748b',
@@ -270,6 +365,7 @@ const GradingManager = {
 
       this.currentSessionId = null;
       this.currentStudentName = '';
+      this.currentQuestionIdx = 0;
       await this.openGrading(this.currentExamId);
     } catch (err) {
       Swal.fire({

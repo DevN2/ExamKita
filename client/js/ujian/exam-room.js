@@ -3,6 +3,7 @@ const ExamRoom = {
   examId: null,
   questions: [],
   answers: {},
+  flaggedQuestions: new Set(),
   currentIndex: 0,
   timerInterval: null,
   remainingSeconds: 0,
@@ -50,8 +51,15 @@ const ExamRoom = {
 
       this.sessionId = session.id;
       this.examId = exam.id;
-      this.questions = questions;
+      const shouldShuffleChoices = localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
+      this.questions = (questions || []).map((q) => {
+        if (shouldShuffleChoices && q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(q.choices)) {
+          return { ...q, choices: [...q.choices].sort(() => Math.random() - 0.5) };
+        }
+        return q;
+      });
       this.answers = answers || {};
+      this.flaggedQuestions = new Set();
       this.currentIndex = 0;
       this.remainingSeconds = session.remaining_seconds;
       this.violationCount = 0;
@@ -60,6 +68,7 @@ const ExamRoom = {
       this.lookingAwayConsecutiveFrames = 0;
       this.noFaceConsecutiveFrames = 0;
       this.isGazeFrozen = false;
+    this.flaggedQuestions = new Set();
 
       const lookCountEl = document.getElementById('ai-lookaway-count');
       if (lookCountEl) lookCountEl.innerText = '0';
@@ -180,10 +189,10 @@ const ExamRoom = {
     const updateDisplay = () => {
       const m = Math.floor(this.remainingSeconds / 60);
       const s = this.remainingSeconds % 60;
-      timerEl.innerText = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      timerEl.innerText = `${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
 
       if (this.remainingSeconds <= 300) {
-        timerEl.classList.add('text-rose-600', 'animate-pulse');
+        timerEl.classList.add('text-amber-300', 'animate-pulse');
       }
 
       if (this.remainingSeconds <= 0) {
@@ -202,24 +211,56 @@ const ExamRoom = {
     const navGrid = document.getElementById('room-question-nav-grid');
     if (!navGrid) return;
 
+    let answeredCount = 0;
+    let flaggedCount = 0;
+    let unansweredCount = 0;
+
     navGrid.innerHTML = this.questions
       .map((q, idx) => {
         const isAnswered = this.answers[q.id] && String(this.answers[q.id]).trim().length > 0;
+        const isFlagged = this.flaggedQuestions.has(q.id);
         const isCurrent = idx === this.currentIndex;
 
+        if (isFlagged) flaggedCount++;
+        if (isAnswered) answeredCount++;
+        else unansweredCount++;
+
+        let cls = 'bg-white/10 text-white border border-white/25 hover:bg-white/20';
+        if (isCurrent) {
+          cls = 'bg-white text-[#15518a] ring-2 ring-white font-extrabold shadow-md';
+        } else if (isFlagged) {
+          cls = 'bg-[#f2d38c] text-slate-900 border border-amber-300';
+        } else if (isAnswered) {
+          cls = 'bg-[#7fb3e6] text-slate-900 border border-sky-300';
+        }
+
         return `
-        <button onclick="ExamRoom.jumpToQuestion(${idx})" class="w-8 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all ${
-          isCurrent
-            ? 'ring-2 ring-indigo-600 bg-indigo-600 text-white shadow-sm'
-            : isAnswered
-            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-        }">
+        <button type="button" onclick="ExamRoom.jumpToQuestion(${idx})" class="w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center transition-all ${cls}">
           ${idx + 1}
         </button>
       `;
       })
       .join('');
+
+    const set = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = String(v);
+    };
+    set('nav-count-answered', answeredCount);
+    set('nav-count-flagged', flaggedCount);
+    set('nav-count-unanswered', unansweredCount);
+
+    const curQ = this.questions[this.currentIndex];
+    const flagBtn = document.getElementById('btn-flag-q');
+    if (flagBtn && curQ) {
+      const flagged = this.flaggedQuestions.has(curQ.id);
+      flagBtn.className = flagged
+        ? 'px-4 py-2.5 rounded-xl border border-amber-400 bg-[#f2d38c] text-slate-900 font-bold text-xs shadow-sm'
+        : 'px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs shadow-sm';
+      flagBtn.innerHTML = flagged
+        ? '<i class="fa-solid fa-flag mr-1.5"></i> Ditandai Ragu'
+        : '<i class="fa-regular fa-flag mr-1.5"></i> Ragu-ragu';
+    }
   },
 
   renderCurrentQuestion() {
@@ -246,21 +287,24 @@ const ExamRoom = {
     if (q.question_type === 'MULTIPLE_CHOICE') {
       const choices = Array.isArray(q.choices) ? q.choices : [];
       inputArea.innerHTML = `
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           ${choices
             .map(
-              (c) => `
-            <label class="flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-              savedAns === c.key ? 'bg-indigo-50/80 border-indigo-400 text-indigo-900 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+              (c, cIdx) => {
+                const displayLetter = String.fromCharCode(65 + cIdx);
+                return `
+            <label class="flex items-center gap-3.5 p-4 rounded-xl border cursor-pointer transition-all ${
+              savedAns === c.key ? 'bg-[#eef5fc] border-[#1967ab] text-slate-900 shadow-sm' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800'
             }">
               <input type="radio" name="mc-choice" value="${c.key}" ${savedAns === c.key ? 'checked' : ''}
-                onchange="ExamRoom.handleAnswerChange(${q.id}, '${c.key}')" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
-              <span class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
-                savedAns === c.key ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
-              }">${c.key}</span>
+                onchange="ExamRoom.handleAnswerChange(${q.id}, '${c.key}')" class="w-4 h-4 accent-[#1967ab]">
+              <span class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs border ${
+                savedAns === c.key ? 'bg-[#1967ab] text-white border-[#1967ab]' : 'bg-[#eef4fa] text-[#1967ab] border-sky-200'
+              }">${displayLetter}</span>
               <span class="text-sm font-medium leading-snug">${c.text}</span>
             </label>
-          `
+          `;
+              }
             )
             .join('')}
         </div>
@@ -290,6 +334,22 @@ const ExamRoom = {
 
   handleAnswerChange(questionId, val) {
     this.answers[questionId] = val;
+    const curQ = this.questions[this.currentIndex];
+    if (curQ && curQ.question_type === 'MULTIPLE_CHOICE') {
+      this.renderCurrentQuestion();
+    } else {
+      this.renderQuestionNav();
+    }
+  },
+
+  toggleFlagCurrentQuestion() {
+    const q = this.questions[this.currentIndex];
+    if (!q) return;
+    if (this.flaggedQuestions.has(q.id)) {
+      this.flaggedQuestions.delete(q.id);
+    } else {
+      this.flaggedQuestions.add(q.id);
+    }
     this.renderQuestionNav();
   },
 
@@ -428,6 +488,7 @@ const ExamRoom = {
 
   hideGazeFreeze() {
     this.isGazeFrozen = false;
+    this.flaggedQuestions = new Set();
     const overlay = document.getElementById('room-gaze-freeze-overlay');
     if (overlay) overlay.classList.add('hidden');
   },
@@ -840,6 +901,7 @@ const ExamRoom = {
     }
 
     this.isGazeFrozen = false;
+    this.flaggedQuestions = new Set();
     const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
     if (freezeOverlay) freezeOverlay.classList.add('hidden');
 

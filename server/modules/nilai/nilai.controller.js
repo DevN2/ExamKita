@@ -37,7 +37,16 @@ async function getSessionScore(req, res) {
       `SELECT id, violation_type, occurred_at, notes
        FROM violations
        WHERE session_id = ?
-       ORDER BY occurred_at ASC`,
+       ORDER BY occurred_at DESC`,
+      [sessionId]
+    );
+
+    const captures = await db.query(
+      `SELECT id, capture_type, image_url, captured_at
+       FROM captures
+       WHERE session_id = ?
+       ORDER BY captured_at DESC
+       LIMIT 20`,
       [sessionId]
     );
 
@@ -46,7 +55,8 @@ async function getSessionScore(req, res) {
       data: {
         session,
         answers,
-        violations
+        violations,
+        captures
       }
     });
   } catch (error) {
@@ -202,7 +212,20 @@ async function getMyResults(req, res) {
 
     const results = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
-              e.id as exam_id, e.title as exam_title, e.duration_minutes
+              e.id as exam_id, e.title as exam_title, e.duration_minutes,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' AND a.is_correct = 1 THEN q.weight ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = e.id) as pg_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = e.id) as pg_max,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' AND a.essay_score IS NOT NULL THEN a.essay_score ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = e.id) as essay_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = e.id) as essay_max,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id AND q.question_type = 'ESSAY') as essay_count,
+              (SELECT COUNT(*) FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = e.id AND q.question_type = 'ESSAY' AND a.essay_score IS NULL) as ungraded_essay_count
        FROM exam_sessions s
        JOIN exams e ON s.exam_id = e.id
        WHERE s.user_id = ? AND s.status IN ('SUBMITTED', 'UNDER_REVIEW', 'GRADED')

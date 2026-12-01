@@ -124,6 +124,20 @@ async function getExamMonitoring(req, res) {
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
               u.id as user_id, u.name as student_name, u.email as student_email,
               (SELECT COUNT(*) FROM violations v WHERE v.session_id = s.id) as violation_count,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = s.exam_id) as total_questions,
+              (SELECT COUNT(*) FROM answers a WHERE a.session_id = s.id AND a.student_answer IS NOT NULL AND TRIM(a.student_answer) != '') as answered_count,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' AND a.is_correct = 1 THEN q.weight ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id) as pg_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = s.exam_id) as pg_max,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' AND a.essay_score IS NOT NULL THEN a.essay_score ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id) as essay_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = s.exam_id) as essay_max,
+              (SELECT COUNT(*) FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id AND q.question_type = 'ESSAY' AND a.essay_score IS NULL) as ungraded_essay_count,
               (SELECT image_url FROM captures c WHERE c.session_id = s.id ORDER BY c.id DESC LIMIT 1) as latest_capture_url,
               (SELECT captured_at FROM captures c WHERE c.session_id = s.id ORDER BY c.id DESC LIMIT 1) as latest_capture_time
        FROM exam_sessions s

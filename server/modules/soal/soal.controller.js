@@ -53,7 +53,9 @@ async function getExams(req, res) {
     let sql = `
       SELECT e.*, u.name as creator_name,
         (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) as question_count,
-        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id) as participant_count
+        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id) as participant_count,
+        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id AND s.status = 'IN_PROGRESS') as active_count,
+        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id AND s.status IN ('SUBMITTED', 'UNDER_REVIEW', 'GRADED')) as submitted_count
       FROM exams e
       JOIN users u ON e.created_by = u.id
     `;
@@ -118,7 +120,19 @@ async function getExamById(req, res) {
 async function updateExam(req, res) {
   try {
     const { id } = req.params;
-    const { title, description, duration_minutes, start_time, end_time, shuffle_questions } = req.body;
+    const existing = await db.query('SELECT * FROM exams WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
+    }
+    const cur = existing[0];
+    const {
+      title = cur.title,
+      description = cur.description,
+      duration_minutes = cur.duration_minutes,
+      start_time = cur.start_time,
+      end_time = cur.end_time,
+      shuffle_questions = cur.shuffle_questions
+    } = req.body;
 
     await db.query(
       `UPDATE exams 

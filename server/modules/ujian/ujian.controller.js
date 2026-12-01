@@ -7,8 +7,13 @@ async function getMyExams(req, res) {
 
     const exams = await db.query(
       `SELECT e.id, e.title, e.description, e.duration_minutes, e.start_time, e.end_time,
+              u.name as creator_name,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) as question_count,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id AND q.question_type = 'MULTIPLE_CHOICE') as pg_count,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id AND q.question_type = 'ESSAY') as essay_count,
               s.id as session_id, s.status as session_status, s.started_at, s.submitted_at, s.final_score
        FROM exams e
+       JOIN users u ON e.created_by = u.id
        LEFT JOIN exam_sessions s ON s.exam_id = e.id AND s.user_id = ?
        ORDER BY e.start_time ASC`,
       [userId]
@@ -260,6 +265,12 @@ async function autoSubmitSession(sessionId) {
       );
     } else if (q.question_type === 'ESSAY') {
       hasEssay = true;
+      await db.query(
+        `INSERT INTO answers (session_id, question_id, student_answer)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE student_answer = COALESCE(student_answer, VALUES(student_answer))`,
+        [sessionId, q.id, ans || '']
+      );
     }
   }
 

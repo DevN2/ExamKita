@@ -1,9 +1,48 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inria+Serif:wght@700&family=Inter:wght@300;400;500;600;700;800&family=Lora:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 body {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  background-color: #f8fafc;
+  font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
+  background-color: #edf4fa;
+  color: #0f172a;
+}
+
+.font-serif-display {
+  font-family: 'Inria Serif', 'Lora', serif;
+}
+
+.font-lora {
+  font-family: 'Lora', serif;
+}
+
+.examkita-bg-canvas {
+  background: linear-gradient(180deg, #f5f9fd 0%, #e7f0f8 100%);
+}
+
+.examkita-blue-gradient {
+  background: linear-gradient(135deg, #0c4478 0%, #1967ab 65%, #2475be 100%);
+}
+
+.examkita-sidebar-gradient {
+  background: linear-gradient(180deg, #134c82 0%, #1967ab 100%);
+}
+
+.examkita-btn-primary {
+  background: linear-gradient(90deg, #134e86 0%, #2471b8 100%);
+  color: #ffffff;
+}
+
+.examkita-btn-primary:hover {
+  background: linear-gradient(90deg, #0f4170 0%, #1c5f9e 100%);
+}
+
+.examkita-btn-gold {
+  background-color: #f2d38c;
   color: #1e293b;
+}
+
+.examkita-btn-gold:hover {
+  background-color: #eab308;
+  color: #0f172a;
 }
 
 .rec-pulse {
@@ -78,4 +117,17 @@ body {
   text-transform: uppercase;
   white-space: nowrap;
   color: rgba(15, 23, 42, 0.06);
+}
+
+@media print {
+  #app-sidebar,
+  #main-top-header,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  #app-shell,
+  .examkita-bg-canvas {
+    background: #ffffff !important;
+  }
 }
