@@ -1,4 +1,3 @@
-/* Custom Styles untuk ExamKita (Edulock) */
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 body {
@@ -7,7 +6,6 @@ body {
   color: #1e293b;
 }
 
-/* Pulsing red dot untuk indikator rekaman webcam */
 .rec-pulse {
   animation: pulse-red 1.5s infinite;
 }
@@ -27,7 +25,6 @@ body {
   }
 }
 
-/* Watermark anti-cheat di background ruang ujian */
 .exam-watermark {
   background-image: repeating-linear-gradient(
     45deg,
@@ -38,7 +35,6 @@ body {
   );
 }
 
-/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -54,7 +50,6 @@ body {
   background: #94a3b8;
 }
 
-/* Proteksi blokir seleksi teks saat ujian */
 .unselectable {
   -webkit-user-select: none;
   -moz-user-select: none;
