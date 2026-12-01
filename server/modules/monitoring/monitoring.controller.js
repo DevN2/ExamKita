@@ -3,7 +3,6 @@ const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
-// 1. Rekam Pelanggaran Peserta (T4 / violationDetected)
 async function reportViolation(req, res) {
   try {
     const sessionId = req.params.id;
@@ -13,7 +12,6 @@ async function reportViolation(req, res) {
       return res.status(400).json({ success: false, message: 'Tipe pelanggaran wajib disertakan.' });
     }
 
-    // Ambil info sesi
     const sessions = await db.query(
       `SELECT s.id, s.exam_id, s.user_id, u.name as student_name
        FROM exam_sessions s
@@ -46,7 +44,6 @@ async function reportViolation(req, res) {
       occurredAt: timestamp
     };
 
-    // Emit realtime ke penyelenggara via Socket.IO
     emitToExam(session.exam_id, 'violation:new', violationData);
 
     return res.status(201).json({
@@ -60,7 +57,6 @@ async function reportViolation(req, res) {
   }
 }
 
-// 2. Simpan Tangkapan Webcam Berkala
 async function saveCapture(req, res) {
   try {
     const sessionId = req.params.id;
@@ -76,7 +72,6 @@ async function saveCapture(req, res) {
     }
     const examId = sessions[0].exam_id;
 
-    // Bersihkan prefix base64
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
     const buffer = Buffer.from(base64Data, 'base64');
 
@@ -99,7 +94,6 @@ async function saveCapture(req, res) {
       [sessionId, type, imageUrl]
     );
 
-    // Kirim notifikasi realtime jika ada dashboard yang melihat capture terkini
     emitToExam(examId, 'capture:new', {
       sessionId,
       imageUrl,
@@ -117,18 +111,15 @@ async function saveCapture(req, res) {
   }
 }
 
-// 3. Dashboard Monitoring Realtime Penyelenggara
 async function getExamMonitoring(req, res) {
   try {
     const examId = req.params.id;
 
-    // Ambil info ujian
     const exams = await db.query('SELECT * FROM exams WHERE id = ?', [examId]);
     if (exams.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
 
-    // Ambil daftar peserta dan status sesi mereka
     const sessions = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
               u.id as user_id, u.name as student_name, u.email as student_email,
@@ -142,7 +133,6 @@ async function getExamMonitoring(req, res) {
       [examId]
     );
 
-    // Ambil log pelanggaran terbaru untuk ujian ini
     const recentViolations = await db.query(
       `SELECT v.id, v.session_id, v.violation_type, v.occurred_at, v.notes,
               u.name as student_name

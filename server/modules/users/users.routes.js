@@ -4,7 +4,6 @@ const usersController = require('./users.controller');
 const authenticateToken = require('../../middleware/auth');
 const requireRole = require('../../middleware/role');
 
-// Admin only
 router.use(authenticateToken);
 router.use(requireRole(['ADMIN']));
 

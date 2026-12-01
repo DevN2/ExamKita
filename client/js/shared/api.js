@@ -1,4 +1,3 @@
-// API Client Helper untuk ExamKita (Edulock)
 const API = {
   getToken() {
     return localStorage.getItem('examkita_token');
@@ -47,7 +46,6 @@ const API = {
         headers
       });
 
-      // Handle download file (blob)
       const contentType = response.headers.get('content-type');
       if (contentType && (contentType.includes('text/csv') || contentType.includes('application/octet-stream'))) {
         return response.blob();

@@ -1,4 +1,3 @@
-// Live Anti-Cheat Monitoring Dashboard (Deva - FR-04)
 const LiveMonitor = {
   async deleteSession(sessionId) {
     const confirm = await Swal.fire({
@@ -39,23 +38,19 @@ const LiveMonitor = {
     this.currentExamId = examId;
     App.showView('view-live-monitor');
 
-    // Bergabung ke room socket ujian ini
     if (App.socket) {
       App.socket.emit('join:exam', { examId });
 
-      // Dengarkan notifikasi pelanggaran realtime
       App.socket.off('violation:new');
       App.socket.on('violation:new', (data) => {
         this.handleIncomingViolation(data);
       });
 
-      // Dengarkan update sesi
       App.socket.off('session:update');
       App.socket.on('session:update', () => {
         this.fetchMonitoringData(false);
       });
 
-      // Dengarkan capture baru
       App.socket.off('capture:new');
       App.socket.on('capture:new', () => {
         this.fetchMonitoringData(false);
@@ -64,7 +59,6 @@ const LiveMonitor = {
 
     await this.fetchMonitoringData(true);
 
-    // Polling cadangan setiap 10 detik jika socket terputus
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = setInterval(() => {
       this.fetchMonitoringData(false);
@@ -139,7 +133,7 @@ const LiveMonitor = {
       <div class="bg-white rounded-xl border ${
         s.violation_count > 0 ? 'border-rose-300 shadow-rose-100' : 'border-slate-200'
       } shadow-sm p-4 relative overflow-hidden transition-all hover:shadow-md">
-        
+
         ${
           s.violation_count > 0
             ? `<div class="absolute top-3 right-3 bg-rose-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm">
@@ -224,7 +218,6 @@ const LiveMonitor = {
   },
 
   handleIncomingViolation(data) {
-    // Tampilkan notifikasi toast langsung
     const toast = Swal.mixin({
       toast: true,
       position: 'top-end',
@@ -239,7 +232,6 @@ const LiveMonitor = {
       text: `${data.studentName}: ${data.type} ${data.notes ? `(${data.notes})` : ''}`
     });
 
-    // Refresh data monitoring
     this.fetchMonitoringData(false);
   }
 };

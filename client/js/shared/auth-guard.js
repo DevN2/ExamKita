@@ -1,4 +1,3 @@
-// View Navigator & Auth Guard
 const App = {
   currentUser: null,
   socket: null,
@@ -11,7 +10,6 @@ const App = {
     if (!this.currentUser) {
       this.showView('view-login');
     } else {
-      // Langsung arahkan ke daftar ujian & bank soal untuk Admin, Pengawas, maupun Siswa
       if (this.currentUser.role === 'ADMIN' || this.currentUser.role === 'PENYELENGGARA') {
         this.showView('view-penyelenggara-exams');
         if (typeof ExamManager !== 'undefined' && ExamManager.loadExams) {
@@ -51,7 +49,6 @@ const App = {
       document.getElementById('nav-user-role').innerText = this.currentUser.role;
     }
 
-    // Render menu items sesuai peran
     let menuHtml = '';
     if (this.currentUser.role === 'ADMIN') {
       menuHtml += `
@@ -91,7 +88,6 @@ const App = {
       target.classList.remove('hidden');
     }
 
-    // Khusus jika sedang dalam mode ujian (view-exam-room), sembunyikan navbar utama
     const mainNav = document.getElementById('main-navbar');
     if (mainNav) {
       if (viewId === 'view-exam-room') {

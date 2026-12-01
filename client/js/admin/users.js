@@ -1,4 +1,3 @@
-// Admin User Management (Nauval - UC-07)
 const AdminUsers = {
   async loadUsers() {
     const tableBody = document.getElementById('table-users-body');

@@ -3,7 +3,6 @@ const multer = require('multer');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
-// Setup storage multer untuk media soal
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, path.join(__dirname, '../../uploads/media'));
@@ -16,10 +15,9 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 } // Max 10MB
+  limits: { fileSize: 10 * 1024 * 1024 }
 });
 
-// 1. Buat Ujian Baru
 async function createExam(req, res) {
   try {
     const { title, description, duration_minutes, start_time, end_time, shuffle_questions } = req.body;
@@ -50,7 +48,6 @@ async function createExam(req, res) {
   }
 }
 
-// 2. Ambil Daftar Ujian
 async function getExams(req, res) {
   try {
     let sql = `
@@ -62,7 +59,6 @@ async function getExams(req, res) {
     `;
     const params = [];
 
-    // Jika Penyelenggara, tampilkan ujian yang dibuatnya (atau semua ujian jika admin)
     if (req.user.role === 'PENYELENGGARA') {
       sql += ' WHERE e.created_by = ?';
       params.push(req.user.id);
@@ -81,7 +77,6 @@ async function getExams(req, res) {
   }
 }
 
-// 3. Ambil Detail Ujian Beserta Soal
 async function getExamById(req, res) {
   try {
     const { id } = req.params;
@@ -95,7 +90,6 @@ async function getExamById(req, res) {
       [id]
     );
 
-    // Parse choices JSON jika ada
     const parsedQuestions = questions.map((q) => {
       let choices = q.choices;
       if (typeof choices === 'string') {
@@ -121,7 +115,6 @@ async function getExamById(req, res) {
   }
 }
 
-// 4. Update Ujian
 async function updateExam(req, res) {
   try {
     const { id } = req.params;
@@ -141,7 +134,6 @@ async function updateExam(req, res) {
   }
 }
 
-// 5. Hapus Ujian
 async function deleteExam(req, res) {
   try {
     const { id } = req.params;
@@ -152,10 +144,9 @@ async function deleteExam(req, res) {
   }
 }
 
-// 6. Tambah Soal ke Ujian
 async function addQuestion(req, res) {
   try {
-    const { id } = req.params; // exam_id
+    const { id } = req.params;
     const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
 
     if (!question_text) {
@@ -182,10 +173,9 @@ async function addQuestion(req, res) {
   }
 }
 
-// 6b. Import Batch Soal dari Excel
 async function importQuestions(req, res) {
   try {
-    const { id } = req.params; // exam_id
+    const { id } = req.params;
     const { questions } = req.body;
 
     if (!Array.isArray(questions) || questions.length === 0) {
@@ -227,10 +217,9 @@ async function importQuestions(req, res) {
   }
 }
 
-// 7. Update Soal
 async function updateQuestion(req, res) {
   try {
-    const { id } = req.params; // question_id
+    const { id } = req.params;
     const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
 
     const choicesJson = choices ? (typeof choices === 'string' ? choices : JSON.stringify(choices)) : null;
@@ -249,7 +238,6 @@ async function updateQuestion(req, res) {
   }
 }
 
-// 8. Hapus Soal
 async function deleteQuestion(req, res) {
   try {
     const { id } = req.params;
@@ -260,10 +248,9 @@ async function deleteQuestion(req, res) {
   }
 }
 
-// 9. Upload Media Soal
 async function uploadQuestionMedia(req, res) {
   try {
-    const { id } = req.params; // question_id
+    const { id } = req.params;
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'File media tidak ditemukan.' });
     }
@@ -286,10 +273,9 @@ async function uploadQuestionMedia(req, res) {
   }
 }
 
-// 10. Batalkan Sesi Ujian (T3 P9: hanya bisa dari status SCHEDULED)
 async function cancelSession(req, res) {
   try {
-    const { id } = req.params; // session_id
+    const { id } = req.params;
     const sessions = await db.query('SELECT * FROM exam_sessions WHERE id = ?', [id]);
     if (sessions.length === 0) {
       return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });

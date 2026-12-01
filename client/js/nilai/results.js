@@ -1,4 +1,3 @@
-// Riwayat Nilai Peserta (Agniya - FR-05)
 const PesertaResults = {
   async loadResults() {
     const container = document.getElementById('peserta-results-list');

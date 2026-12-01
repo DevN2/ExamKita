@@ -1,9 +1,8 @@
-// Secure Anti-Cheat Exam Room (Raffi & Deva - FR-03 & FR-04)
 const ExamRoom = {
   sessionId: null,
   examId: null,
   questions: [],
-  answers: {}, // questionId -> answer
+  answers: {},
   currentIndex: 0,
   timerInterval: null,
   remainingSeconds: 0,
@@ -13,14 +12,13 @@ const ExamRoom = {
   violationCount: 0,
   isSubmitted: false,
 
-  // Face-API.js AI Gaze Tracking
   faceAiInterval: null,
   lookAwayCounter: 0,
   lookingAwayConsecutiveFrames: 0,
   noFaceConsecutiveFrames: 0,
   lastWarningTime: 0,
   isModelLoaded: false,
-  isGazeFrozen: false, // Status layar dibekukan karena menoleh
+  isGazeFrozen: false,
 
   async startExam(examId) {
     const confirmation = await Swal.fire({
@@ -47,7 +45,6 @@ const ExamRoom = {
     if (!confirmation.isConfirmed) return;
 
     try {
-      // 1. Panggil API start terlebih dahulu
       const res = await API.post(`/api/exams/${examId}/start`);
       const { session, exam, questions, answers } = res.data;
 
@@ -64,38 +61,29 @@ const ExamRoom = {
       this.noFaceConsecutiveFrames = 0;
       this.isGazeFrozen = false;
 
-      // Reset counter UI
       const lookCountEl = document.getElementById('ai-lookaway-count');
       if (lookCountEl) lookCountEl.innerText = '0';
 
-      // Sembunyikan overlay freeze
       const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
       if (freezeOverlay) freezeOverlay.classList.add('hidden');
 
-      // 2. Tampilkan ruang ujian
       App.showView('view-exam-room');
       document.getElementById('room-exam-title').innerText = exam.title;
 
-      // 3. Masuk Fullscreen (dan tampilkan overlay jika dicegah browser)
       await this.enterFullscreen();
       this.checkFullscreenStatus();
 
-      // 4. Request Kamera Webcam & Inisialisasi Face-API AI
       await this.initWebcam();
       this.initFaceAI();
 
-      // 5. Render soal pertama & navigasi
       this.renderQuestionNav();
       this.renderCurrentQuestion();
 
-      // 6. Jalankan Timer
       this.startTimer();
 
-      // 7. Jalankan Autosave & Capture berkala
       this.startAutosave();
       this.startPeriodicCapture();
 
-      // 8. Pasang pelindung anti-curang
       this.attachAntiCheatGuards();
       this.renderDynamicWatermark();
     } catch (err) {
@@ -123,7 +111,6 @@ const ExamRoom = {
     } catch (e) {
       console.warn('Fullscreen auto-request prevented by browser policy:', e);
     }
-    // Periksa status dan tampilkan modal overlay jika belum fullscreen
     this.checkFullscreenStatus();
   },
 
@@ -201,7 +188,7 @@ const ExamRoom = {
 
       if (this.remainingSeconds <= 0) {
         clearInterval(this.timerInterval);
-        this.submitExam(true); // Auto submit saat waktu habis (T6 P9)
+        this.submitExam(true);
       } else {
         this.remainingSeconds--;
       }
@@ -244,7 +231,6 @@ const ExamRoom = {
     document.getElementById('room-q-weight').innerText = `Bobot: ${q.weight} Poin`;
     document.getElementById('room-q-text').innerText = q.question_text;
 
-    // Media
     const mediaContainer = document.getElementById('room-q-media');
     if (q.media_url) {
       mediaContainer.classList.remove('hidden');
@@ -254,7 +240,6 @@ const ExamRoom = {
       mediaContainer.innerHTML = '';
     }
 
-    // Pilihan atau Esai
     const inputArea = document.getElementById('room-q-input-area');
     const savedAns = this.answers[q.id] || '';
 
@@ -292,7 +277,6 @@ const ExamRoom = {
       `;
     }
 
-    // Tombol Prev / Next
     document.getElementById('btn-prev-q').disabled = this.currentIndex === 0;
     const btnNext = document.getElementById('btn-next-q');
     if (this.currentIndex === this.questions.length - 1) {
@@ -335,7 +319,7 @@ const ExamRoom = {
 
     this.autosaveInterval = setInterval(() => {
       this.triggerAutosave();
-    }, 10000); // 10 detik sesuai SRS
+    }, 10000);
   },
 
   async triggerAutosave() {
@@ -363,7 +347,7 @@ const ExamRoom = {
 
     this.captureInterval = setInterval(() => {
       this.captureAndSendWebcam();
-    }, 15000); // Tiap 15 detik
+    }, 15000);
   },
 
   captureAndSendWebcam() {
@@ -379,7 +363,7 @@ const ExamRoom = {
       const ctx = canvas.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.6); // Kompresi 60%
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
       API.post(`/api/sessions/${this.sessionId}/captures`, {
         imageBase64: dataUrl,
         captureType: 'WEBCAM'
@@ -389,9 +373,6 @@ const ExamRoom = {
     }
   },
 
-  // ==========================================
-  // FACE-API.JS AI GAZE & LOOK-AWAY TRACKING
-  // ==========================================
   async initFaceAI() {
     const badge = document.getElementById('ai-gaze-badge');
 
@@ -426,7 +407,6 @@ const ExamRoom = {
     }
   },
 
-  // Tampilkan overlay freeze (blur) saat menoleh
   showGazeFreeze(direction) {
     this.isGazeFrozen = true;
     const overlay = document.getElementById('room-gaze-freeze-overlay');
@@ -446,7 +426,6 @@ const ExamRoom = {
     }
   },
 
-  // Sembunyikan overlay freeze saat kembali fokus
   hideGazeFreeze() {
     this.isGazeFrozen = false;
     const overlay = document.getElementById('room-gaze-freeze-overlay');
@@ -488,7 +467,6 @@ const ExamRoom = {
             gazeDetail.className = 'font-bold text-rose-400 animate-pulse';
           }
 
-          // Jika wajah tidak terdeteksi selama ~3 detik (6 frame x 500ms), bekukan layar
           if (this.noFaceConsecutiveFrames === 6) {
             this.reportViolation('FACE_NOT_DETECTED', 'Wajah peserta tidak terdeteksi di kamera.');
             this.showGazeFreeze('');
@@ -496,16 +474,10 @@ const ExamRoom = {
           return;
         }
 
-        // Wajah terdeteksi normal
         this.noFaceConsecutiveFrames = 0;
 
-        // ========================================
-        // DETEKSI ARAH PANDANGAN: KIRI/KANAN/ATAS/BAWAH
-        // ========================================
         const landmarks = detection.landmarks.positions;
 
-        // --- Horizontal (Kiri / Kanan) ---
-        // Titik 30 = Ujung Hidung, Titik 36 = Sudut Luar Mata Kiri, Titik 45 = Sudut Luar Mata Kanan
         const leftEyeOuterX = landmarks[36].x;
         const rightEyeOuterX = landmarks[45].x;
         const noseX = landmarks[30].x;
@@ -514,9 +486,6 @@ const ExamRoom = {
         const eyeDist = Math.abs(rightEyeOuterX - leftEyeOuterX);
         const ratioH = (noseX - eyeMidX) / (eyeDist || 1);
 
-        // --- Vertikal (Atas / Bawah) ---
-        // Hitung titik tengah Y dari kedua mata
-        // Mata kiri: landmarks 37, 38, 40, 41  |  Mata kanan: landmarks 43, 44, 46, 47
         const leftEyeTopY = (landmarks[37].y + landmarks[38].y) / 2;
         const leftEyeBotY = (landmarks[40].y + landmarks[41].y) / 2;
         const rightEyeTopY = (landmarks[43].y + landmarks[44].y) / 2;
@@ -525,13 +494,11 @@ const ExamRoom = {
         const noseY = landmarks[30].y;
         const ratioV = (noseY - eyeMidY) / (eyeDist || 1);
 
-        // Threshold deteksi
-        const H_THRESHOLD = 0.20;  // Horizontal (kanan/kiri)
-        const V_THRESHOLD = 0.30;  // Vertikal (atas/bawah) - lebih besar karena hidung secara natural di bawah mata
+        const H_THRESHOLD = 0.20;
+        const V_THRESHOLD = 0.30;
 
         const isLookingStraight = Math.abs(ratioH) <= H_THRESHOLD && ratioV <= 0.55 && ratioV >= 0.10;
 
-        // Tentukan arah pandangan
         let gazeDirection = null;
         if (Math.abs(ratioH) > H_THRESHOLD) {
           gazeDirection = ratioH < -H_THRESHOLD ? 'Kanan' : 'Kiri';
@@ -543,19 +510,16 @@ const ExamRoom = {
         }
 
         if (isLookingStraight) {
-          // Fokus ke depan layar — TIDAK dianggap pelanggaran
           this.lookingAwayConsecutiveFrames = 0;
           if (gazeDetail) {
             gazeDetail.innerText = 'Fokus ke Layar ✅';
             gazeDetail.className = 'font-bold text-emerald-400';
           }
 
-          // Jika sebelumnya layar dibekukan, cabut freeze overlay
           if (this.isGazeFrozen) {
             this.hideGazeFreeze();
           }
         } else {
-          // Menoleh ke arah tertentu
           this.lookingAwayConsecutiveFrames++;
 
           const directionLabel = gazeDirection || 'Samping';
@@ -564,37 +528,32 @@ const ExamRoom = {
             gazeDetail.className = 'font-bold text-amber-400 animate-pulse';
           }
 
-          // Jika menoleh konsisten selama 3 frame berturut-turut (~1.5 detik), bekukan layar
           if (this.lookingAwayConsecutiveFrames >= 3) {
             this.lookAwayCounter++;
             if (lookCountEl) lookCountEl.innerText = this.lookAwayCounter;
 
-            // Bekukan layar (freeze overlay)
             if (!this.isGazeFrozen) {
               this.showGazeFreeze(directionLabel);
             }
 
-            // Beri peringatan toast juga
             this.showGazeWarning(
               'Peringatan: Fokus ke Layar!',
               `Pandangan Anda terdeteksi menoleh ke ${directionLabel}. Layar dibekukan hingga Anda kembali menghadap depan.`
             );
 
-            // Setiap kelipatan 3 kali menoleh, catat sebagai pelanggaran resmi
             if (this.lookAwayCounter % 3 === 0) {
               this.reportViolation('LOOKING_AWAY', `Peserta terdeteksi menoleh ke ${directionLabel} sebanyak ${this.lookAwayCounter} kali.`);
             }
           }
         }
       } catch (err) {
-        // Abaikan frame error sesaat
       }
     }, 500);
   },
 
   showGazeWarning(title, message) {
     const now = Date.now();
-    if (now - this.lastWarningTime < 4000) return; // Jeda minimal 4 detik antar notifikasi
+    if (now - this.lastWarningTime < 4000) return;
     this.lastWarningTime = now;
 
     const Toast = Swal.mixin({
@@ -614,26 +573,19 @@ const ExamRoom = {
     });
   },
 
-  // ==========================================
-  // ANTI-CHEAT GUARDS: KEYBOARD LOCK & TAB DETECTION
-  // ==========================================
   attachAntiCheatGuards() {
-    // 1. Blokir Klik Kanan
     window.oncontextmenu = (e) => {
       e.preventDefault();
       return false;
     };
 
-    // 2. Blokir Copy, Paste, Cut
     window.oncopy = (e) => e.preventDefault();
     window.onpaste = (e) => e.preventDefault();
     window.oncut = (e) => e.preventDefault();
 
-    // 3. Blokir SEMUA Shortcuts Keyboard yang Berbahaya
     window.onkeydown = (e) => {
       const key = e.key.toLowerCase();
 
-    // --- Blokir PrintScreen & Snipping Tool (Win+Shift+S / Cmd+Shift+3/4/5) ---
       if (
         e.key === 'PrintScreen' ||
         (e.metaKey && e.shiftKey && ['s', '3', '4', '5'].includes(key)) ||
@@ -644,59 +596,51 @@ const ExamRoom = {
         return false;
       }
 
-      // --- Blokir tombol F-keys ---
-      // F5 (refresh), F12 (dev tools)
       if (e.key === 'F12' || e.key === 'F5') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir Escape (mencegah keluar fullscreen) ---
       if (e.key === 'Escape') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir tombol Meta/Windows ---
       if (e.key === 'Meta' || e.key === 'OS') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir Ctrl + kombinasi ---
       if (e.ctrlKey) {
-        // Ctrl+Shift+kombinasi (Dev Tools, dll.)
         if (e.shiftKey && ['i', 'j', 'c'].includes(key)) {
           e.preventDefault();
           return false;
         }
 
-        // Ctrl+Tab & Ctrl+Shift+Tab (pindah tab)
         if (e.key === 'Tab') {
           e.preventDefault();
           return false;
         }
 
-        // Semua huruf berbahaya dengan Ctrl
         const blockedCtrlKeys = [
-          'u',  // View source
-          'c',  // Copy
-          'v',  // Paste
-          'w',  // Close tab
-          'n',  // New window
-          't',  // New tab
-          'l',  // Address bar
-          'd',  // Bookmark
-          'r',  // Refresh
-          'p',  // Print
-          's',  // Save page
-          'f',  // Find
-          'h',  // History
-          'j',  // Downloads
-          'g',  // Find next
-          'k',  // Link
-          'o',  // Open file
-          'q',  // Close browser (some browsers)
+          'u',
+          'c',
+          'v',
+          'w',
+          'n',
+          't',
+          'l',
+          'd',
+          'r',
+          'p',
+          's',
+          'f',
+          'h',
+          'j',
+          'g',
+          'k',
+          'o',
+          'q',
         ];
 
         if (blockedCtrlKeys.includes(key)) {
@@ -705,10 +649,7 @@ const ExamRoom = {
         }
       }
 
-      // --- Blokir Alt + kombinasi ---
       if (e.altKey) {
-        // Alt+Tab (tidak bisa ditangkap OS-level, tapi coba blokir)
-        // Alt+F4 (close window), Alt+D (address bar), Alt+Left/Right (navigation)
         e.preventDefault();
         return false;
       }
@@ -716,28 +657,24 @@ const ExamRoom = {
       return true;
     };
 
-    // 3b. Deteksi tombol PrintScreen pada keyup (khusus Windows)
     window.onkeyup = (e) => {
       if (e.key === 'PrintScreen' && !this.isSubmitted) {
         this.handleScreenshotAttempt('Peserta menekan tombol PrintScreen.');
       }
     };
 
-    // 3c. Blokir percobaan Print halaman
     window.onbeforeprint = () => {
       if (!this.isSubmitted) {
         this.handleScreenshotAttempt('Peserta mencoba mencetak (Print) halaman ujian.');
       }
     };
-  
-    // 4. Deteksi Pindah Tab (visibilitychange)
+
     document.onvisibilitychange = () => {
       if (document.hidden && !this.isSubmitted) {
         this.reportViolation('TAB_LEFT', 'Peserta terdeteksi berpindah ke tab lain.');
       }
     };
 
-    // 5. Deteksi Jendela Kehilangan Fokus (blur)
     window.onblur = () => {
       if (!this.isSubmitted) {
         this.showScreenshotShield();
@@ -745,7 +682,6 @@ const ExamRoom = {
       }
     };
 
-    // 6. Deteksi Keluar Fullscreen
     const handleFsChange = () => {
       const isFull = this.checkFullscreenStatus();
       if (!isFull && !this.isSubmitted) {
@@ -757,7 +693,6 @@ const ExamRoom = {
     document.onwebkitfullscreenchange = handleFsChange;
     document.onmozfullscreenchange = handleFsChange;
 
-    // 7. Blokir beforeunload (mencegah refresh / navigasi keluar)
     window.onbeforeunload = (e) => {
       if (!this.isSubmitted) {
         e.preventDefault();
@@ -766,7 +701,6 @@ const ExamRoom = {
       }
     };
   },
-// Render watermark identitas peserta di seluruh layar ujian
   renderDynamicWatermark() {
     const container = document.getElementById('room-dynamic-watermark');
     if (!container) return;
@@ -779,7 +713,6 @@ const ExamRoom = {
       .join('');
   },
 
-  // Tampilkan perisai hitam untuk menggagalkan screenshot
   showScreenshotShield() {
     const shield = document.getElementById('room-screenshot-shield');
     if (shield && !this.isSubmitted) {
@@ -794,24 +727,20 @@ const ExamRoom = {
     if (this.lockSystemKeyboard) this.lockSystemKeyboard();
   },
 
-  // Tindak percobaan screenshot & timpa clipboard
   async handleScreenshotAttempt(reason) {
     if (this.isSubmitted) return;
 
-    // 1. Tutup layar soal seketika dengan perisai hitam
     this.showScreenshotShield();
 
-    // 2. Timpa clipboard agar hasil PrintScreen tertimpa teks peringatan
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText('Dilarang mengambil screenshot selama ujian berlangsung (Edulock).');
       }
     } catch (e) {}
 
-    // 3. Laporkan pelanggaran ke pengawas
     this.reportViolation('SCREENSHOT_ATTEMPT', reason);
   },
-  
+
   reportViolation(type, notes) {
     if (!this.sessionId || this.isSubmitted) return;
     this.violationCount++;
@@ -854,7 +783,6 @@ const ExamRoom = {
     this.isSubmitted = true;
 
     try {
-      // Simpan jawaban terakhir terlebih dahulu
       await this.triggerAutosave();
 
       const res = await API.post(`/api/sessions/${this.sessionId}/submit`);
@@ -911,7 +839,6 @@ const ExamRoom = {
       ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
     }
 
-    // Sembunyikan freeze overlay
     this.isGazeFrozen = false;
     const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
     if (freezeOverlay) freezeOverlay.classList.add('hidden');
@@ -921,7 +848,6 @@ const ExamRoom = {
     const wm = document.getElementById('room-dynamic-watermark');
     if (wm) wm.innerHTML = '';
 
-    // Reset handlers
     window.oncontextmenu = null;
     window.oncopy = null;
     window.onpaste = null;

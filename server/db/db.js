@@ -15,7 +15,6 @@ const pool = mysql.createPool({
   charset: 'utf8mb4'
 });
 
-// Helper untuk eksekusi query
 async function query(sql, params = []) {
   try {
     const [results] = await pool.execute(sql, params);
@@ -26,7 +25,6 @@ async function query(sql, params = []) {
   }
 }
 
-// Cek koneksi awal
 async function testConnection() {
   try {
     const connection = await pool.getConnection();

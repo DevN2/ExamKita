@@ -1,4 +1,3 @@
-// Daftar Ujian Peserta (Raffi - FR-03)
 const PesertaExams = {
   async loadExams() {
     const container = document.getElementById('peserta-exams-list');

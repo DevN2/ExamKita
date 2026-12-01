@@ -1,4 +1,3 @@
-// Bank Soal & Jadwal Ujian (Shiva - FR-02)
 const ExamManager = {
   currentExamId: null,
 
@@ -43,7 +42,7 @@ const ExamManager = {
               </span>
             </div>
             <p class="text-slate-500 text-sm line-clamp-2 mb-4">${ex.description || 'Tidak ada deskripsi.'}</p>
-            
+
             <div class="grid grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-lg mb-4">
               <div><i class="fa-regular fa-clock mr-1 text-slate-400"></i> Durasi: <b>${ex.duration_minutes} Menit</b></div>
               <div><i class="fa-solid fa-list-check mr-1 text-slate-400"></i> Soal: <b>${ex.question_count} Soal</b></div>
@@ -157,7 +156,6 @@ const ExamManager = {
     const detailContainer = document.getElementById('exam-detail-content');
     if (!detailContainer) return;
 
-    // Pastikan struktur kontainer bersih dan memiliki elemen #questions-list-body
     detailContainer.innerHTML = `
       <div id="questions-list-body">
         <div class="text-center py-12 text-slate-400">
@@ -380,9 +378,6 @@ const ExamManager = {
     }
   },
 
-  // ==========================================
-  // FITUR IMPOR DARI EXCEL & UNDUH TEMPLATE
-  // ==========================================
   downloadTemplate() {
     if (typeof XLSX === 'undefined') {
       Swal.fire({ icon: 'error', title: 'Library Belum Siap', text: 'Library XLSX sedang dimuat. Silakan coba sebentar lagi.' });
@@ -427,17 +422,16 @@ const ExamManager = {
 
     const worksheet = XLSX.utils.json_to_sheet(templateData);
 
-    // Atur lebar kolom agar rapi
     worksheet['!cols'] = [
-      { wch: 6 },  // No
-      { wch: 18 }, // Tipe Soal
-      { wch: 45 }, // Teks Soal
-      { wch: 22 }, // Pilihan A
-      { wch: 22 }, // Pilihan B
-      { wch: 22 }, // Pilihan C
-      { wch: 22 }, // Pilihan D
-      { wch: 25 }, // Kunci
-      { wch: 12 }  // Bobot
+      { wch: 6 },
+      { wch: 18 },
+      { wch: 45 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 25 },
+      { wch: 12 }
     ];
 
     const workbook = XLSX.utils.book_new();
@@ -483,7 +477,6 @@ const ExamManager = {
 
         const parsedQuestions = [];
         rawRows.forEach((row, idx) => {
-          // Cari kolom secara fleksibel (case-insensitive)
           const getVal = (keys) => {
             for (const k of keys) {
               const foundKey = Object.keys(row).find((rk) => rk.toLowerCase().trim() === k.toLowerCase().trim());
@@ -493,7 +486,7 @@ const ExamManager = {
           };
 
           const text = getVal(['Teks Soal', 'Soal', 'Pertanyaan', 'Question']);
-          if (!text) return; // Lewati baris tanpa teks soal
+          if (!text) return;
 
           const rawType = getVal(['Tipe Soal', 'Tipe', 'Type']).toUpperCase();
           const isEssay = rawType.includes('ESAI') || rawType.includes('ESSAY') || rawType.includes('URAIAN');
@@ -538,7 +531,6 @@ const ExamManager = {
 
         this.importedQuestions = parsedQuestions;
 
-        // Render pratinjau tabel
         const tbody = document.getElementById('excel-preview-tbody');
         tbody.innerHTML = parsedQuestions
           .map(

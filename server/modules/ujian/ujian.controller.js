@@ -1,12 +1,10 @@
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
-// 1. Ambil Daftar Ujian Tersedia untuk Peserta
 async function getMyExams(req, res) {
   try {
     const userId = req.user.id;
 
-    // Ambil semua ujian yang sedang/akan berlangsung
     const exams = await db.query(
       `SELECT e.id, e.title, e.description, e.duration_minutes, e.start_time, e.end_time,
               s.id as session_id, s.status as session_status, s.started_at, s.submitted_at, s.final_score
@@ -26,20 +24,17 @@ async function getMyExams(req, res) {
   }
 }
 
-// 2. Mulai Ujian (T1 / startExam guard)
 async function startExam(req, res) {
   try {
     const examId = req.params.id;
     const userId = req.user.id;
 
-    // Cek keberadaan ujian
     const exams = await db.query('SELECT * FROM exams WHERE id = ?', [examId]);
     if (exams.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
     const exam = exams[0];
 
-    // Cek jadwal ujian
     const now = new Date();
     const startTime = new Date(exam.start_time);
     const endTime = new Date(exam.end_time);
@@ -58,7 +53,6 @@ async function startExam(req, res) {
       });
     }
 
-    // Cek atau buat sesi
     let sessions = await db.query(
       'SELECT * FROM exam_sessions WHERE exam_id = ? AND user_id = ?',
       [examId, userId]
@@ -99,13 +93,11 @@ async function startExam(req, res) {
       }
     }
 
-    // Hitung sisa waktu berdasarkan started_at + duration_minutes
     const startedAtTime = new Date(session.started_at).getTime();
     const expireTime = startedAtTime + (exam.duration_minutes * 60 * 1000);
     const remainingSeconds = Math.max(0, Math.floor((expireTime - now.getTime()) / 1000));
 
     if (remainingSeconds <= 0) {
-      // Waktu sudah habis, auto-submit
       await autoSubmitSession(session.id);
       return res.status(400).json({
         success: false,
@@ -113,7 +105,6 @@ async function startExam(req, res) {
       });
     }
 
-    // Ambil soal ujian
     let questions = await db.query(
       `SELECT id, question_text, question_type, media_url, media_type, weight, choices, order_index
        FROM questions
@@ -122,7 +113,6 @@ async function startExam(req, res) {
       [examId]
     );
 
-    // Parse choices dan buang correct_answer untuk keamanan
     questions = questions.map((q) => {
       let choices = q.choices;
       if (typeof choices === 'string') {
@@ -131,12 +121,10 @@ async function startExam(req, res) {
       return { ...q, choices };
     });
 
-    // Acak soal jika diaktifkan (shuffle_questions)
     if (exam.shuffle_questions) {
       questions.sort(() => Math.random() - 0.5);
     }
 
-    // Ambil jawaban yang sudah pernah tersimpan (autosave sebelumnya)
     const existingAnswers = await db.query(
       'SELECT question_id, student_answer FROM answers WHERE session_id = ?',
       [session.id]
@@ -173,17 +161,15 @@ async function startExam(req, res) {
   }
 }
 
-// 3. Autosave Jawaban (PUT /api/sessions/:id/answers)
 async function saveAnswers(req, res) {
   try {
     const sessionId = req.params.id;
-    const { answers } = req.body; // array of { questionId, answer }
+    const { answers } = req.body;
 
     if (!Array.isArray(answers)) {
       return res.status(400).json({ success: false, message: 'Format jawaban tidak valid.' });
     }
 
-    // Cek status sesi
     const sessions = await db.query('SELECT * FROM exam_sessions WHERE id = ?', [sessionId]);
     if (sessions.length === 0) {
       return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });
@@ -197,7 +183,6 @@ async function saveAnswers(req, res) {
       });
     }
 
-    // Simpan tiap jawaban
     for (const item of answers) {
       if (!item.questionId) continue;
       await db.query(
@@ -218,7 +203,6 @@ async function saveAnswers(req, res) {
   }
 }
 
-// 4. Submit Ujian (POST /api/sessions/:id/submit)
 async function submitExam(req, res) {
   try {
     const sessionId = req.params.id;
@@ -238,7 +222,6 @@ async function submitExam(req, res) {
   }
 }
 
-// Helper: Eksekusi submit & penilaian otomatis
 async function autoSubmitSession(sessionId) {
   const sessions = await db.query('SELECT * FROM exam_sessions WHERE id = ?', [sessionId]);
   if (sessions.length === 0) throw new Error('Sesi ujian tidak ditemukan.');
@@ -248,7 +231,6 @@ async function autoSubmitSession(sessionId) {
     return { status: session.status, final_score: session.final_score };
   }
 
-  // Ambil semua soal dan jawaban
   const questions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [session.exam_id]);
   const studentAnswers = await db.query('SELECT * FROM answers WHERE session_id = ?', [sessionId]);
 
@@ -281,7 +263,6 @@ async function autoSubmitSession(sessionId) {
     }
   }
 
-  // Jika ada esai -> status UNDER_REVIEW, jika tidak -> GRADED
   const finalStatus = hasEssay ? 'UNDER_REVIEW' : 'GRADED';
   const finalCalculatedScore = totalWeight > 0 ? ((earnedScore / totalWeight) * 100) : 0;
 

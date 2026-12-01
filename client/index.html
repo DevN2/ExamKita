@@ -5,35 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ExamKita (Edulock) - Platform Ujian Online Secure Exam</title>
 
-  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- Font Awesome Icons CDN -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
 
-  <!-- SweetAlert2 CDN -->
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
-  <!-- SheetJS (Excel Parser & Generator) -->
   <script src="/js/shared/xlsx.full.min.js"></script>
 
-  <!-- Face-API.js (AI Deteksi Wajah & Gaze Tracking) -->
   <script src="/js/shared/face-api.min.js"></script>
 
-  <!-- Socket.IO Client -->
   <script src="/socket.io/socket.io.js"></script>
 
-  <!-- Custom CSS -->
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="bg-slate-50 min-h-screen flex flex-col">
 
-  <!-- Main Navbar -->
   <nav id="main-navbar" class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between h-16">
-        
-        <!-- Logo & Brand -->
+
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
             <i class="fa-solid fa-shield-halved text-lg"></i>
@@ -44,12 +35,9 @@
           </div>
         </div>
 
-        <!-- Dynamic Menus based on Role -->
         <div id="nav-menus" class="hidden md:flex items-center gap-1.5">
-          <!-- Diisi otomatis oleh auth-guard.js -->
         </div>
 
-        <!-- User Info & Logout -->
         <div id="nav-user-info" class="hidden flex items-center gap-3">
           <div class="text-right">
             <p id="nav-user-name" class="text-xs font-bold text-slate-800 leading-tight">Nama User</p>
@@ -64,12 +52,8 @@
     </div>
   </nav>
 
-  <!-- Main Container -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
 
-    <!-- ========================================================== -->
-    <!-- VIEW 1: LOGIN VIEW                                         -->
-    <!-- ========================================================== -->
     <section id="view-login" class="app-view hidden max-w-md mx-auto my-8">
       <div class="bg-white p-8 rounded-2xl border border-slate-200 shadow-xl shadow-slate-100">
         <div class="text-center mb-8">
@@ -112,7 +96,6 @@
           </button>
         </form>
 
-        <!-- Quick Demo Switcher -->
         <div class="mt-6 pt-6 border-t border-slate-100">
           <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center mb-3">Akun Demo Cepat (Klik untuk Mengisi)</p>
           <div class="grid grid-cols-3 gap-2">
@@ -130,9 +113,6 @@
       </div>
     </section>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 2: ADMIN - KELOLA PENGGUNA (Nauval - UC-07)           -->
-    <!-- ========================================================== -->
     <section id="view-admin-users" class="app-view hidden">
       <div class="flex items-center justify-between mb-6">
         <div>
@@ -157,14 +137,12 @@
               </tr>
             </thead>
             <tbody id="table-users-body">
-              <!-- Diisi oleh users.js -->
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- Modal Tambah User -->
     <div id="modal-add-user" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden p-4">
       <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl">
         <div class="flex items-center justify-between mb-4">
@@ -200,9 +178,6 @@
       </div>
     </div>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 3: PENYELENGGARA - BANK SOAL & UJIAN (Shiva - FR-02)  -->
-    <!-- ========================================================== -->
     <section id="view-penyelenggara-exams" class="app-view hidden">
       <div class="flex items-center justify-between mb-6">
         <div>
@@ -215,11 +190,9 @@
       </div>
 
       <div id="exams-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        <!-- Diisi oleh exam-manager.js -->
       </div>
     </section>
 
-    <!-- Modal Buat Ujian -->
     <div id="modal-create-exam" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden p-4">
       <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl">
         <div class="flex items-center justify-between mb-4">
@@ -265,9 +238,6 @@
       </div>
     </div>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 4: DETAIL UJIAN & KELOLA SOAL                         -->
-    <!-- ========================================================== -->
     <section id="view-exam-detail" class="app-view hidden">
       <div class="mb-4">
         <button onclick="App.showView('view-penyelenggara-exams'); ExamManager.loadExams();" class="text-xs text-indigo-600 hover:underline font-semibold flex items-center gap-1 mb-2">
@@ -294,12 +264,10 @@
 
       <div id="exam-detail-content">
         <div id="questions-list-body">
-          <!-- Diisi oleh exam-manager.js -->
         </div>
       </div>
     </section>
 
-    <!-- Modal Tambah Soal -->
     <div id="modal-add-question" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden p-4 overflow-y-auto">
       <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl my-6">
         <div class="flex items-center justify-between mb-4">
@@ -329,7 +297,6 @@
             <input type="file" id="q-media-file" accept="image/*,video/*,audio/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700">
           </div>
 
-          <!-- Section Pilihan Ganda -->
           <div id="mc-choices-section" class="space-y-2 pt-2 border-t border-slate-100">
             <label class="block text-xs font-bold text-slate-700">Pilihan Jawaban:</label>
             <div class="grid grid-cols-1 gap-2 text-xs">
@@ -361,7 +328,6 @@
             </div>
           </div>
 
-          <!-- Section Esai -->
           <div id="essay-guidance-section" class="hidden pt-2 border-t border-slate-100">
             <label class="block text-xs font-semibold text-slate-600 mb-1">Panduan Kunci / Rubrik Nilai Esai:</label>
             <textarea id="essay-key" rows="2" class="w-full text-xs px-3 py-2 border rounded-lg" placeholder="Panduan bagi pengawas saat melakukan koreksi manual..."></textarea>
@@ -375,7 +341,6 @@
       </div>
     </div>
 
-    <!-- Modal Impor Soal dari Excel -->
     <div id="modal-import-excel" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden p-4 overflow-y-auto">
       <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl my-6">
         <div class="flex items-center justify-between mb-4 border-b pb-3">
@@ -395,7 +360,6 @@
               class="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 cursor-pointer">
           </div>
 
-          <!-- Preview Table Container -->
           <div id="excel-preview-container" class="hidden">
             <div class="flex items-center justify-between mb-2">
               <span class="text-xs font-bold text-slate-700" id="preview-count-label">Pratinjau Soal Terbaca</span>
@@ -413,7 +377,6 @@
                   </tr>
                 </thead>
                 <tbody id="excel-preview-tbody">
-                  <!-- Diisi saat file terbaca -->
                 </tbody>
               </table>
             </div>
@@ -429,9 +392,6 @@
       </div>
     </div>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 5: LIVE ANTI-CHEAT MONITORING (Deva - FR-04)          -->
-    <!-- ========================================================== -->
     <section id="view-live-monitor" class="app-view hidden">
       <div class="mb-4">
         <button onclick="App.showView('view-penyelenggara-exams'); ExamManager.loadExams();" class="text-xs text-indigo-600 hover:underline font-semibold flex items-center gap-1 mb-2">
@@ -451,7 +411,6 @@
         </div>
       </div>
 
-      <!-- Stats Grid -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <span class="text-xs text-slate-400 font-medium block">Total Peserta</span>
@@ -472,33 +431,26 @@
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Grid Webcam Peserta (2 Kolom) -->
         <div class="lg:col-span-2">
           <h3 class="font-bold text-slate-700 text-sm mb-3 flex items-center gap-2">
             <i class="fa-solid fa-users-viewfinder text-indigo-600"></i> Tangkapan Kamera & Status Peserta
           </h3>
           <div id="monitor-students-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- Diisi live-monitor.js -->
           </div>
         </div>
 
-        <!-- Log Pelanggaran Realtime (1 Kolom) -->
         <div>
           <h3 class="font-bold text-slate-700 text-sm mb-3 flex items-center gap-2">
             <i class="fa-solid fa-bell text-rose-600"></i> Log Pelanggaran Real-Time
           </h3>
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm max-h-[600px] overflow-y-auto">
             <ul id="monitor-violations-list" class="space-y-2">
-              <!-- Diisi live-monitor.js -->
             </ul>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 6: KOREKSI ESAI & PENILAIAN (Agniya - FR-05)          -->
-    <!-- ========================================================== -->
     <section id="view-grading-manager" class="app-view hidden">
       <div class="mb-4">
         <button onclick="App.showView('view-penyelenggara-exams'); ExamManager.loadExams();" class="text-xs text-indigo-600 hover:underline font-semibold flex items-center gap-1 mb-2">
@@ -511,20 +463,15 @@
           </div>
           <div class="w-64">
             <select id="grading-session-select" onchange="GradingManager.loadSessionDetails(this.value)" class="w-full text-xs px-3 py-2 border rounded-lg font-bold">
-              <!-- Diisi grading.js -->
             </select>
           </div>
         </div>
       </div>
 
       <div id="grading-content-area">
-        <!-- Diisi grading.js -->
       </div>
     </section>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 7: PESERTA - DAFTAR UJIAN                             -->
-    <!-- ========================================================== -->
     <section id="view-peserta-exams" class="app-view hidden">
       <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-800">Ujian Tersedia</h1>
@@ -532,16 +479,11 @@
       </div>
 
       <div id="peserta-exams-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        <!-- Diisi oleh exam-list.js -->
       </div>
     </section>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 8: PESERTA - RUANG UJIAN AMAN (FR-03 & FR-04)         -->
-    <!-- ========================================================== -->
     <section id="view-exam-room" class="app-view hidden fixed inset-0 bg-slate-900 z-50 flex flex-col unselectable select-none">
-      
-      <!-- Top Exam Bar -->
+
       <header class="bg-slate-800/90 border-b border-slate-700 px-6 py-3 flex items-center justify-between text-white backdrop-blur">
         <div class="flex items-center gap-3">
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 rec-pulse"></span>
@@ -551,7 +493,6 @@
           </span>
         </div>
 
-        <!-- Timer & Autosave Status -->
         <div class="flex items-center gap-5">
           <span id="room-autosave-status" class="text-xs text-slate-400 font-medium">Jawaban tersimpan otomatis</span>
           <div class="flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-700">
@@ -564,13 +505,11 @@
         </div>
       </header>
 
-      <!-- Exam Body Canvas -->
       <div class="flex-1 flex overflow-hidden">
-        
-        <!-- Left: Question Area -->
+
         <div class="flex-1 overflow-y-auto p-6 lg:p-10 flex flex-col justify-between exam-watermark bg-slate-50">
           <div class="max-w-3xl w-full mx-auto">
-            
+
             <div class="flex items-center justify-between mb-4">
               <span id="room-current-q-number" class="text-xs font-bold text-slate-500 uppercase tracking-wider">Soal No. 1</span>
               <div class="flex items-center gap-2">
@@ -579,22 +518,17 @@
               </div>
             </div>
 
-            <!-- Teks Soal -->
             <h3 id="room-q-text" class="text-base sm:text-lg font-bold text-slate-800 mb-4 leading-relaxed">
               Pertanyaan akan tampil di sini...
             </h3>
 
-            <!-- Media Soal -->
             <div id="room-q-media" class="hidden mb-4"></div>
 
-            <!-- Area Input Jawaban -->
             <div id="room-q-input-area" class="mt-6">
-              <!-- Radio Pilihan Ganda atau Textarea Esai -->
             </div>
 
           </div>
 
-          <!-- Bottom Nav Controls -->
           <div class="max-w-3xl w-full mx-auto pt-6 flex items-center justify-between border-t border-slate-200">
             <button id="btn-prev-q" onclick="ExamRoom.prevQuestion()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs disabled:opacity-40">
               <i class="fa-solid fa-arrow-left mr-1.5"></i> Sebelumnya
@@ -605,16 +539,13 @@
           </div>
         </div>
 
-        <!-- Right: Sidebar Nav & Camera Preview -->
         <div class="w-72 bg-slate-800 border-l border-slate-700 p-4 flex flex-col justify-between text-white">
           <div>
             <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Navigasi Nomor Soal</h4>
             <div id="room-question-nav-grid" class="grid grid-cols-5 gap-2 max-h-48 overflow-y-auto pr-1">
-              <!-- Diisi exam-room.js -->
             </div>
           </div>
 
-          <!-- Webcam Preview & Face-API.js AI Gaze Guard -->
           <div class="bg-slate-900 rounded-xl p-2.5 border border-slate-700">
             <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
               <span class="flex items-center gap-1 font-semibold text-rose-400">
@@ -622,13 +553,12 @@
               </span>
               <span id="ai-fps-label" class="text-[9px] text-slate-400">Face-API AI</span>
             </div>
-            
+
             <div class="relative rounded-lg overflow-hidden bg-black aspect-video">
               <video id="room-webcam-preview" autoplay playsinline muted class="w-full h-full object-cover"></video>
               <canvas id="room-webcam-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
             </div>
 
-            <!-- Gaze Status Badge -->
             <div id="ai-gaze-badge" class="mt-2 py-1.5 px-2 rounded-lg text-[11px] font-bold text-center bg-slate-800 text-slate-300 border border-slate-700 flex items-center justify-center gap-1.5">
               <i class="fa-solid fa-spinner fa-spin"></i>
               <span>Memuat AI Deteksi Wajah...</span>
@@ -648,7 +578,6 @@
 
       </div>
 
-      <!-- Overlay Wajib Fullscreen (Menjamin Fullscreen Berhasil dengan User Gesture) -->
       <div id="room-fullscreen-overlay" class="hidden absolute inset-0 bg-slate-950/95 z-50 flex items-center justify-center p-6 text-center backdrop-blur-md">
         <div class="max-w-md w-full bg-slate-900 border border-slate-700 p-8 rounded-2xl shadow-2xl">
           <div class="w-16 h-16 rounded-2xl bg-indigo-600/20 text-indigo-400 flex items-center justify-center mx-auto mb-4 text-3xl">
@@ -664,7 +593,6 @@
         </div>
       </div>
 
-      <!-- Overlay Freeze Gaze: Muncul saat peserta menoleh ke samping/atas/bawah -->
       <div id="room-gaze-freeze-overlay" class="hidden absolute inset-0 z-[45] flex items-center justify-center transition-all duration-300" style="background: rgba(15,23,42,0.85); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);">
         <div class="max-w-lg w-full text-center px-6">
           <div class="w-20 h-20 rounded-full bg-rose-600/20 text-rose-400 flex items-center justify-center mx-auto mb-5 text-5xl animate-pulse">
@@ -681,10 +609,8 @@
           <p class="text-[10px] text-slate-500 mt-6">Ujian akan otomatis dilanjutkan saat pandangan Anda kembali fokus ke depan.</p>
         </div>
       </div>
-      <!-- [DITAMBAHKAN] Watermark Dinamis Identitas Peserta -->
       <div id="room-dynamic-watermark" class="absolute inset-0 z-[30] pointer-events-none"></div>
 
-      <!-- [DITAMBAHKAN] Perisai Hitam Anti-Screenshot -->
       <div id="room-screenshot-shield" class="hidden absolute inset-0 z-[60] bg-black flex items-center justify-center p-6 text-center">
         <div class="max-w-md w-full bg-slate-900 border border-rose-700 p-8 rounded-2xl shadow-2xl">
           <div class="w-16 h-16 rounded-2xl bg-rose-600/20 text-rose-500 flex items-center justify-center mx-auto mb-4 text-3xl">
@@ -699,12 +625,9 @@
           </button>
         </div>
       </div>
-    
+
     </section>
 
-    <!-- ========================================================== -->
-    <!-- VIEW 9: PESERTA - RIWAYAT HASIL NILAI                      -->
-    <!-- ========================================================== -->
     <section id="view-peserta-results" class="app-view hidden">
       <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-800">Riwayat Hasil Ujian</h1>
@@ -712,13 +635,11 @@
       </div>
 
       <div id="peserta-results-list" class="space-y-4 max-w-2xl">
-        <!-- Diisi oleh results.js -->
       </div>
     </section>
 
   </main>
 
-  <!-- Application Scripts -->
   <script src="/js/shared/api.js"></script>
   <script src="/js/shared/auth-guard.js"></script>
   <script src="/js/auth/login.js"></script>
@@ -731,7 +652,6 @@
   <script src="/js/nilai/results.js"></script>
 
   <script>
-    // Initialize App saat DOM siap
     document.addEventListener('DOMContentLoaded', () => {
       Auth.init();
       App.init();

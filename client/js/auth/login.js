@@ -1,4 +1,3 @@
-// Login & Auth Manager
 const Auth = {
   init() {
     const loginForm = document.getElementById('form-login');
@@ -44,7 +43,6 @@ const Auth = {
     }
   },
 
-  // Helper cepat untuk demo / pengujian
   fillDemo(email, password) {
     document.getElementById('login-email').value = email;
     document.getElementById('login-password').value = password;

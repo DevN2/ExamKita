@@ -3,7 +3,6 @@ const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
-// 1. Ambil Detail Nilai & Jawaban Sesi Ujian (untuk Penyelenggara Mengoreksi)
 async function getSessionScore(req, res) {
   try {
     const sessionId = req.params.id;
@@ -23,7 +22,6 @@ async function getSessionScore(req, res) {
 
     const session = sessions[0];
 
-    // Ambil semua soal dan jawaban peserta
     const answers = await db.query(
       `SELECT q.id as question_id, q.question_text, q.question_type, q.weight,
               q.choices, q.correct_answer,
@@ -35,7 +33,6 @@ async function getSessionScore(req, res) {
       [sessionId, session.exam_id]
     );
 
-    // Ambil log pelanggaran untuk sesi ini
     const violations = await db.query(
       `SELECT id, violation_type, occurred_at, notes
        FROM violations
@@ -58,7 +55,6 @@ async function getSessionScore(req, res) {
   }
 }
 
-// 2. Beri Nilai Esai Manual (PUT /api/answers/:id/grade - T10 manualGradingSaved)
 async function gradeEssayAnswer(req, res) {
   try {
     const answerId = req.params.id;
@@ -69,7 +65,6 @@ async function gradeEssayAnswer(req, res) {
       return res.status(400).json({ success: false, message: 'Nilai esai harus berupa angka valid >= 0.' });
     }
 
-    // Ambil answer dan bobot soal
     const answers = await db.query(
       `SELECT a.*, q.weight, q.exam_id, s.id as session_id
        FROM answers a
@@ -91,7 +86,6 @@ async function gradeEssayAnswer(req, res) {
       });
     }
 
-    // Update nilai jawaban esai
     await db.query(
       `UPDATE answers 
        SET essay_score = ?, graded_by = ?, graded_at = NOW()
@@ -99,7 +93,6 @@ async function gradeEssayAnswer(req, res) {
       [numericScore, req.user.id, answerId]
     );
 
-    // Hitung ulang total nilai untuk sesi ini
     const sessionId = answer.session_id;
     const allQuestions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [answer.exam_id]);
     const allAnswers = await db.query('SELECT * FROM answers WHERE session_id = ?', [sessionId]);
@@ -160,7 +153,6 @@ async function gradeEssayAnswer(req, res) {
   }
 }
 
-// 3. Unduh Laporan Rekapitulasi Ujian (Excel / CSV)
 async function exportExamReport(req, res) {
   try {
     const examId = req.params.id;
@@ -182,7 +174,6 @@ async function exportExamReport(req, res) {
       [examId]
     );
 
-    // Buat format CSV dengan UTF-8 BOM agar langsung rapi di Excel
     let csvContent = '\uFEFF';
     csvContent += `Laporan Hasil Ujian: ${exam.title}\n`;
     csvContent += `Durasi: ${exam.duration_minutes} Menit | Waktu Dibuat: ${new Date().toLocaleString('id-ID')}\n\n`;
@@ -205,7 +196,6 @@ async function exportExamReport(req, res) {
   }
 }
 
-// 4. Halaman Nilai Peserta (Nilai Saya)
 async function getMyResults(req, res) {
   try {
     const userId = req.user.id;
@@ -238,12 +228,10 @@ module.exports = {
   deleteSession
 };
 
-// 5. Hapus Sesi & Jawaban Peserta (Admin & Penyelenggara)
 async function deleteSession(req, res) {
   try {
     const sessionId = req.params.id;
 
-    // Pastikan sesi ada
     const sessions = await db.query(
       'SELECT id, exam_id, user_id, status FROM exam_sessions WHERE id = ?',
       [sessionId]
@@ -258,16 +246,13 @@ async function deleteSession(req, res) {
 
     const session = sessions[0];
 
-    // Ambil daftar file capture webcam agar ikut dibersihkan dari disk
     const captures = await db.query(
       'SELECT image_url FROM captures WHERE session_id = ?',
       [sessionId]
     );
 
-    // Hapus sesi (otomatis menghapus answers, violations, dan captures via ON DELETE CASCADE)
     await db.query('DELETE FROM exam_sessions WHERE id = ?', [sessionId]);
 
-    // Hapus file gambar capture fisik jika ada
     const capturesDir = path.join(__dirname, '../../uploads/captures');
     for (const cap of captures) {
       if (!cap.image_url) continue;
@@ -281,7 +266,6 @@ async function deleteSession(req, res) {
       }
     }
 
-    // Beri tahu dashboard monitoring secara realtime
     emitToExam(session.exam_id, 'session:update', {
       sessionId: Number(sessionId),
       deleted: true

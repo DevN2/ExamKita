@@ -1,4 +1,3 @@
-// Koreksi Esai Manual & Penilaian (Agniya - FR-05)
 const GradingManager = {
   currentExamId: null,
   currentSessionId: null,
@@ -12,7 +11,6 @@ const GradingManager = {
     sessionsSelect.innerHTML = '<option value="">-- Pilih Peserta Ujian --</option>';
 
     try {
-      // Ambil data monitoring untuk mendapatkan daftar peserta yang sudah mengumpulkan
       const res = await API.get(`/api/exams/${examId}/monitor`);
       const { sessions } = res.data;
 
@@ -37,7 +35,6 @@ const GradingManager = {
         )
         .join('');
 
-      // Auto load first session
       if (submittableSessions.length > 0) {
         sessionsSelect.value = submittableSessions[0].session_id;
         this.loadSessionDetails(submittableSessions[0].session_id);
@@ -123,9 +120,6 @@ const GradingManager = {
         )
         .join('');
 
-      // ========================================
-      // LOG PELANGGARAN PESERTA
-      // ========================================
       let violationsHtml = '';
       if (violations && violations.length > 0) {
         const violationTypeLabels = {
