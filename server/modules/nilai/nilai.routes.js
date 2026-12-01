@@ -9,6 +9,9 @@ router.use(authenticateToken);
 // Detail nilai sesi ujian (Penyelenggara & Admin)
 router.get('/sessions/:id/score', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.getSessionScore);
 
+// Hapus sesi & jawaban peserta yang sudah mengirim (Penyelenggara & Admin)
+router.delete('/sessions/:id', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.deleteSession);
+
 // Koreksi esai manual
 router.put('/answers/:id/grade', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.gradeEssayAnswer);
 
