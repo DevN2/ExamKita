@@ -3,7 +3,6 @@ const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
-// 1. Rekam Pelanggaran Peserta (T4 / violationDetected)
 async function reportViolation(req, res) {
   try {
     const sessionId = req.params.id;
@@ -13,7 +12,6 @@ async function reportViolation(req, res) {
       return res.status(400).json({ success: false, message: 'Tipe pelanggaran wajib disertakan.' });
     }
 
-    // Ambil info sesi
     const sessions = await db.query(
       `SELECT s.id, s.exam_id, s.user_id, u.name as student_name
        FROM exam_sessions s
@@ -35,18 +33,24 @@ async function reportViolation(req, res) {
       [sessionId, type, timestamp, notes || null]
     );
 
+    const countRows = await db.query(
+      'SELECT COUNT(*) as total FROM violations WHERE session_id = ?',
+      [sessionId]
+    );
+    const sessionViolationCount = countRows[0] ? Number(countRows[0].total) : 1;
+
     const violationData = {
       id: result.insertId,
-      sessionId,
+      sessionId: Number(sessionId),
       examId: session.exam_id,
       studentId: session.user_id,
       studentName: session.student_name,
       type,
       notes: notes || '',
-      occurredAt: timestamp
+      occurredAt: timestamp,
+      sessionViolationCount
     };
 
-    // Emit realtime ke penyelenggara via Socket.IO
     emitToExam(session.exam_id, 'violation:new', violationData);
 
     return res.status(201).json({
@@ -60,7 +64,6 @@ async function reportViolation(req, res) {
   }
 }
 
-// 2. Simpan Tangkapan Webcam Berkala
 async function saveCapture(req, res) {
   try {
     const sessionId = req.params.id;
@@ -76,7 +79,6 @@ async function saveCapture(req, res) {
     }
     const examId = sessions[0].exam_id;
 
-    // Bersihkan prefix base64
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
     const buffer = Buffer.from(base64Data, 'base64');
 
@@ -99,7 +101,6 @@ async function saveCapture(req, res) {
       [sessionId, type, imageUrl]
     );
 
-    // Kirim notifikasi realtime jika ada dashboard yang melihat capture terkini
     emitToExam(examId, 'capture:new', {
       sessionId,
       imageUrl,
@@ -117,22 +118,33 @@ async function saveCapture(req, res) {
   }
 }
 
-// 3. Dashboard Monitoring Realtime Penyelenggara
 async function getExamMonitoring(req, res) {
   try {
     const examId = req.params.id;
 
-    // Ambil info ujian
     const exams = await db.query('SELECT * FROM exams WHERE id = ?', [examId]);
     if (exams.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
 
-    // Ambil daftar peserta dan status sesi mereka
     const sessions = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
               u.id as user_id, u.name as student_name, u.email as student_email,
               (SELECT COUNT(*) FROM violations v WHERE v.session_id = s.id) as violation_count,
+              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = s.exam_id) as total_questions,
+              (SELECT COUNT(*) FROM answers a WHERE a.session_id = s.id AND a.student_answer IS NOT NULL AND TRIM(a.student_answer) != '') as answered_count,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' AND a.is_correct = 1 THEN q.weight ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id) as pg_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = s.exam_id) as pg_max,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' AND a.essay_score IS NOT NULL THEN a.essay_score ELSE 0 END), 0)
+               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id) as essay_score,
+              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' THEN q.weight ELSE 0 END), 0)
+               FROM questions q WHERE q.exam_id = s.exam_id) as essay_max,
+              (SELECT COUNT(*) FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
+               WHERE q.exam_id = s.exam_id AND q.question_type = 'ESSAY' AND a.essay_score IS NULL) as ungraded_essay_count,
               (SELECT image_url FROM captures c WHERE c.session_id = s.id ORDER BY c.id DESC LIMIT 1) as latest_capture_url,
               (SELECT captured_at FROM captures c WHERE c.session_id = s.id ORDER BY c.id DESC LIMIT 1) as latest_capture_time
        FROM exam_sessions s
@@ -142,7 +154,6 @@ async function getExamMonitoring(req, res) {
       [examId]
     );
 
-    // Ambil log pelanggaran terbaru untuk ujian ini
     const recentViolations = await db.query(
       `SELECT v.id, v.session_id, v.violation_type, v.occurred_at, v.notes,
               u.name as student_name
@@ -151,9 +162,11 @@ async function getExamMonitoring(req, res) {
        JOIN users u ON s.user_id = u.id
        WHERE s.exam_id = ?
        ORDER BY v.occurred_at DESC
-       LIMIT 50`,
+       LIMIT 200`,
       [examId]
     );
+
+    const totalViolations = sessions.reduce((sum, s) => sum + Number(s.violation_count || 0), 0);
 
     return res.json({
       success: true,
@@ -165,7 +178,7 @@ async function getExamMonitoring(req, res) {
           totalParticipants: sessions.length,
           inProgressCount: sessions.filter((s) => s.status === 'IN_PROGRESS').length,
           submittedCount: sessions.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)).length,
-          violationCount: recentViolations.length
+          violationCount: totalViolations
         }
       }
     });

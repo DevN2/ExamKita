@@ -26,37 +26,34 @@ async function initDatabase() {
     });
     console.log('✅ Terhubung ke MySQL server!');
 
-    // 1. Buat database jika belum ada
     await connection.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`);
     console.log(`✅ Database '${dbName}' siap.`);
 
     await connection.changeUser({ database: dbName });
 
-    // 2. Baca dan jalankan schema.sql
     const schemaPath = path.join(__dirname, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
     await connection.query(schemaSql);
     console.log('✅ Semua tabel schema berhasil dibuat / diperiksa.');
 
-    // 3. Seed akun default (Admin, Penyelenggara, Peserta)
     console.log('🌱 Menyiapkan akun default...');
     const hashedAdminPass = await bcrypt.hash('admin123', 10);
     const hashedGuruPass = await bcrypt.hash('guru123', 10);
     const hashedSiswaPass = await bcrypt.hash('siswa123', 10);
 
     const usersSeed = [
-      { name: 'Administrator Edulock', email: 'admin@examkita.com', password: hashedAdminPass, role: 'ADMIN' },
-      { name: 'Bpk. Hendra S.Kom (Penyelenggara)', email: 'guru@examkita.com', password: hashedGuruPass, role: 'PENYELENGGARA' },
-      { name: 'Deva Naufal (Peserta Ujian)', email: 'siswa@examkita.com', password: hashedSiswaPass, role: 'PESERTA' },
-      { name: 'Siswa Contoh 2', email: 'siswa2@examkita.com', password: hashedSiswaPass, role: 'PESERTA' }
+      { name: 'Administrator Edulock', email: 'admin@examkita.com', password: hashedAdminPass, plain_password: 'admin123', role: 'ADMIN' },
+      { name: 'Bpk. Hendra S.Kom (Penyelenggara)', email: 'guru@examkita.com', password: hashedGuruPass, plain_password: 'guru123', role: 'PENYELENGGARA' },
+      { name: 'Deva Naufal (Peserta Ujian)', email: 'siswa@examkita.com', password: hashedSiswaPass, plain_password: 'siswa123', role: 'PESERTA' },
+      { name: 'Siswa Contoh 2', email: 'siswa2@examkita.com', password: hashedSiswaPass, plain_password: 'siswa123', role: 'PESERTA' }
     ];
 
     for (const u of usersSeed) {
       await connection.execute(
-        `INSERT INTO users (name, email, password, role)
-         VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role);`,
-        [u.name, u.email, u.password, u.role]
+        `INSERT INTO users (name, email, password, plain_password, role)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), plain_password = COALESCE(plain_password, VALUES(plain_password));`,
+        [u.name, u.email, u.password, u.plain_password, u.role]
       );
     }
     console.log('✅ Akun default berhasil di-seed:');
@@ -64,7 +61,6 @@ async function initDatabase() {
     console.log('   - Guru : guru@examkita.com / guru123');
     console.log('   - Siswa: siswa@examkita.com / siswa123');
 
-    // 4. Seed contoh ujian jika belum ada
     const [existingExams] = await connection.execute('SELECT id FROM exams LIMIT 1');
     if (existingExams.length === 0) {
       console.log('🌱 Menyiapkan contoh ujian dan bank soal...');
@@ -72,8 +68,8 @@ async function initDatabase() {
       const guruId = guru[0].id;
 
       const now = new Date();
-      const startTime = new Date(now.getTime() - 10 * 60000); // 10 menit lalu
-      const endTime = new Date(now.getTime() + 7 * 24 * 3600000); // 7 hari ke depan
+      const startTime = new Date(now.getTime() - 10 * 60000);
+      const endTime = new Date(now.getTime() + 7 * 24 * 3600000);
 
       const [examResult] = await connection.execute(
         `INSERT INTO exams (title, description, duration_minutes, start_time, end_time, shuffle_questions, created_by)
@@ -90,7 +86,6 @@ async function initDatabase() {
       );
       const examId = examResult.insertId;
 
-      // Seed questions (Pilihan Ganda & Esai)
       const sampleQuestions = [
         {
           exam_id: examId,

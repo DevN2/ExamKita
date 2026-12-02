@@ -1,9 +1,9 @@
-// Secure Anti-Cheat Exam Room (Raffi & Deva - FR-03 & FR-04)
 const ExamRoom = {
   sessionId: null,
   examId: null,
   questions: [],
-  answers: {}, // questionId -> answer
+  answers: {},
+  flaggedQuestions: new Set(),
   currentIndex: 0,
   timerInterval: null,
   remainingSeconds: 0,
@@ -13,14 +13,13 @@ const ExamRoom = {
   violationCount: 0,
   isSubmitted: false,
 
-  // Face-API.js AI Gaze Tracking
   faceAiInterval: null,
   lookAwayCounter: 0,
   lookingAwayConsecutiveFrames: 0,
   noFaceConsecutiveFrames: 0,
   lastWarningTime: 0,
   isModelLoaded: false,
-  isGazeFrozen: false, // Status layar dibekukan karena menoleh
+  isGazeFrozen: false,
 
   async startExam(examId) {
     const confirmation = await Swal.fire({
@@ -47,56 +46,65 @@ const ExamRoom = {
     if (!confirmation.isConfirmed) return;
 
     try {
-      // 1. Panggil API start terlebih dahulu
       const res = await API.post(`/api/exams/${examId}/start`);
       const { session, exam, questions, answers } = res.data;
 
       this.sessionId = session.id;
       this.examId = exam.id;
-      this.questions = questions;
+      const shouldShuffleChoices = !exam.shuffle_choices && localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
+      this.questions = (questions || []).map((q) => {
+        if (shouldShuffleChoices && q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(q.choices)) {
+          return { ...q, choices: [...q.choices].sort(() => Math.random() - 0.5) };
+        }
+        return q;
+      });
       this.answers = answers || {};
+      this.flaggedQuestions = new Set();
       this.currentIndex = 0;
       this.remainingSeconds = session.remaining_seconds;
-      this.violationCount = 0;
+      this.violationCount = Number(session.violation_count || 0);
       this.isSubmitted = false;
       this.lookAwayCounter = 0;
       this.lookingAwayConsecutiveFrames = 0;
       this.noFaceConsecutiveFrames = 0;
       this.isGazeFrozen = false;
 
-      // Reset counter UI
+      const vBadge = document.getElementById('room-violation-badge');
+      if (vBadge) {
+        if (this.violationCount > 0) {
+          vBadge.innerText = `${this.violationCount} Pelanggaran`;
+          vBadge.classList.remove('hidden');
+        } else {
+          vBadge.innerText = '0 Pelanggaran';
+          vBadge.classList.add('hidden');
+        }
+      }
+
       const lookCountEl = document.getElementById('ai-lookaway-count');
       if (lookCountEl) lookCountEl.innerText = '0';
 
-      // Sembunyikan overlay freeze
       const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
       if (freezeOverlay) freezeOverlay.classList.add('hidden');
 
-      // 2. Tampilkan ruang ujian
       App.showView('view-exam-room');
       document.getElementById('room-exam-title').innerText = exam.title;
 
-      // 3. Masuk Fullscreen (dan tampilkan overlay jika dicegah browser)
       await this.enterFullscreen();
       this.checkFullscreenStatus();
 
-      // 4. Request Kamera Webcam & Inisialisasi Face-API AI
       await this.initWebcam();
       this.initFaceAI();
 
-      // 5. Render soal pertama & navigasi
       this.renderQuestionNav();
       this.renderCurrentQuestion();
 
-      // 6. Jalankan Timer
       this.startTimer();
 
-      // 7. Jalankan Autosave & Capture berkala
       this.startAutosave();
       this.startPeriodicCapture();
 
-      // 8. Pasang pelindung anti-curang
       this.attachAntiCheatGuards();
+      this.renderDynamicWatermark();
     } catch (err) {
       this.cleanup();
       Swal.fire({
@@ -122,7 +130,6 @@ const ExamRoom = {
     } catch (e) {
       console.warn('Fullscreen auto-request prevented by browser policy:', e);
     }
-    // Periksa status dan tampilkan modal overlay jika belum fullscreen
     this.checkFullscreenStatus();
   },
 
@@ -192,15 +199,15 @@ const ExamRoom = {
     const updateDisplay = () => {
       const m = Math.floor(this.remainingSeconds / 60);
       const s = this.remainingSeconds % 60;
-      timerEl.innerText = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      timerEl.innerText = `${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
 
       if (this.remainingSeconds <= 300) {
-        timerEl.classList.add('text-rose-600', 'animate-pulse');
+        timerEl.classList.add('text-amber-300', 'animate-pulse');
       }
 
       if (this.remainingSeconds <= 0) {
         clearInterval(this.timerInterval);
-        this.submitExam(true); // Auto submit saat waktu habis (T6 P9)
+        this.submitExam(true);
       } else {
         this.remainingSeconds--;
       }
@@ -214,24 +221,56 @@ const ExamRoom = {
     const navGrid = document.getElementById('room-question-nav-grid');
     if (!navGrid) return;
 
+    let answeredCount = 0;
+    let flaggedCount = 0;
+    let unansweredCount = 0;
+
     navGrid.innerHTML = this.questions
       .map((q, idx) => {
         const isAnswered = this.answers[q.id] && String(this.answers[q.id]).trim().length > 0;
+        const isFlagged = this.flaggedQuestions.has(q.id);
         const isCurrent = idx === this.currentIndex;
 
+        if (isFlagged) flaggedCount++;
+        if (isAnswered) answeredCount++;
+        else unansweredCount++;
+
+        let cls = 'bg-white/10 text-white border border-white/25 hover:bg-white/20';
+        if (isCurrent) {
+          cls = 'bg-white text-[#15518a] ring-2 ring-white font-extrabold shadow-md';
+        } else if (isFlagged) {
+          cls = 'bg-[#f2d38c] text-slate-900 border border-amber-300';
+        } else if (isAnswered) {
+          cls = 'bg-[#7fb3e6] text-slate-900 border border-sky-300';
+        }
+
         return `
-        <button onclick="ExamRoom.jumpToQuestion(${idx})" class="w-8 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all ${
-          isCurrent
-            ? 'ring-2 ring-indigo-600 bg-indigo-600 text-white shadow-sm'
-            : isAnswered
-            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-        }">
+        <button type="button" onclick="ExamRoom.jumpToQuestion(${idx})" class="w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center transition-all ${cls}">
           ${idx + 1}
         </button>
       `;
       })
       .join('');
+
+    const set = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = String(v);
+    };
+    set('nav-count-answered', answeredCount);
+    set('nav-count-flagged', flaggedCount);
+    set('nav-count-unanswered', unansweredCount);
+
+    const curQ = this.questions[this.currentIndex];
+    const flagBtn = document.getElementById('btn-flag-q');
+    if (flagBtn && curQ) {
+      const flagged = this.flaggedQuestions.has(curQ.id);
+      flagBtn.className = flagged
+        ? 'px-4 py-2.5 rounded-xl border border-amber-400 bg-[#f2d38c] text-slate-900 font-bold text-xs shadow-sm'
+        : 'px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs shadow-sm';
+      flagBtn.innerHTML = flagged
+        ? '<i class="fa-solid fa-flag mr-1.5"></i> Ditandai Ragu'
+        : '<i class="fa-regular fa-flag mr-1.5"></i> Ragu-ragu';
+    }
   },
 
   renderCurrentQuestion() {
@@ -243,7 +282,6 @@ const ExamRoom = {
     document.getElementById('room-q-weight').innerText = `Bobot: ${q.weight} Poin`;
     document.getElementById('room-q-text').innerText = q.question_text;
 
-    // Media
     const mediaContainer = document.getElementById('room-q-media');
     if (q.media_url) {
       mediaContainer.classList.remove('hidden');
@@ -253,28 +291,30 @@ const ExamRoom = {
       mediaContainer.innerHTML = '';
     }
 
-    // Pilihan atau Esai
     const inputArea = document.getElementById('room-q-input-area');
     const savedAns = this.answers[q.id] || '';
 
     if (q.question_type === 'MULTIPLE_CHOICE') {
       const choices = Array.isArray(q.choices) ? q.choices : [];
       inputArea.innerHTML = `
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           ${choices
             .map(
-              (c) => `
-            <label class="flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-              savedAns === c.key ? 'bg-indigo-50/80 border-indigo-400 text-indigo-900 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+              (c, cIdx) => {
+                const displayLetter = String.fromCharCode(65 + cIdx);
+                return `
+            <label class="flex items-center gap-3.5 p-4 rounded-xl border cursor-pointer transition-all ${
+              savedAns === c.key ? 'bg-[#eef5fc] border-[#1967ab] text-slate-900 shadow-sm' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800'
             }">
               <input type="radio" name="mc-choice" value="${c.key}" ${savedAns === c.key ? 'checked' : ''}
-                onchange="ExamRoom.handleAnswerChange(${q.id}, '${c.key}')" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
-              <span class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
-                savedAns === c.key ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
-              }">${c.key}</span>
+                onchange="ExamRoom.handleAnswerChange(${q.id}, '${c.key}')" class="w-4 h-4 accent-[#1967ab]">
+              <span class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs border ${
+                savedAns === c.key ? 'bg-[#1967ab] text-white border-[#1967ab]' : 'bg-[#eef4fa] text-[#1967ab] border-sky-200'
+              }">${displayLetter}</span>
               <span class="text-sm font-medium leading-snug">${c.text}</span>
             </label>
-          `
+          `;
+              }
             )
             .join('')}
         </div>
@@ -291,7 +331,6 @@ const ExamRoom = {
       `;
     }
 
-    // Tombol Prev / Next
     document.getElementById('btn-prev-q').disabled = this.currentIndex === 0;
     const btnNext = document.getElementById('btn-next-q');
     if (this.currentIndex === this.questions.length - 1) {
@@ -305,6 +344,22 @@ const ExamRoom = {
 
   handleAnswerChange(questionId, val) {
     this.answers[questionId] = val;
+    const curQ = this.questions[this.currentIndex];
+    if (curQ && curQ.question_type === 'MULTIPLE_CHOICE') {
+      this.renderCurrentQuestion();
+    } else {
+      this.renderQuestionNav();
+    }
+  },
+
+  toggleFlagCurrentQuestion() {
+    const q = this.questions[this.currentIndex];
+    if (!q) return;
+    if (this.flaggedQuestions.has(q.id)) {
+      this.flaggedQuestions.delete(q.id);
+    } else {
+      this.flaggedQuestions.add(q.id);
+    }
     this.renderQuestionNav();
   },
 
@@ -334,7 +389,7 @@ const ExamRoom = {
 
     this.autosaveInterval = setInterval(() => {
       this.triggerAutosave();
-    }, 10000); // 10 detik sesuai SRS
+    }, 10000);
   },
 
   async triggerAutosave() {
@@ -362,7 +417,7 @@ const ExamRoom = {
 
     this.captureInterval = setInterval(() => {
       this.captureAndSendWebcam();
-    }, 15000); // Tiap 15 detik
+    }, 15000);
   },
 
   captureAndSendWebcam() {
@@ -378,7 +433,7 @@ const ExamRoom = {
       const ctx = canvas.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.6); // Kompresi 60%
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
       API.post(`/api/sessions/${this.sessionId}/captures`, {
         imageBase64: dataUrl,
         captureType: 'WEBCAM'
@@ -388,9 +443,6 @@ const ExamRoom = {
     }
   },
 
-  // ==========================================
-  // FACE-API.JS AI GAZE & LOOK-AWAY TRACKING
-  // ==========================================
   async initFaceAI() {
     const badge = document.getElementById('ai-gaze-badge');
 
@@ -425,27 +477,29 @@ const ExamRoom = {
     }
   },
 
-  // Tampilkan overlay freeze (blur) saat menoleh
   showGazeFreeze(direction) {
     this.isGazeFrozen = true;
     const overlay = document.getElementById('room-gaze-freeze-overlay');
     const msgEl = document.getElementById('gaze-freeze-message');
     if (overlay) overlay.classList.remove('hidden');
 
-    const directionMap = {
-      'Kanan': 'ke kanan',
-      'Kiri': 'ke kiri',
-      'Atas': 'ke atas',
-      'Bawah': 'ke bawah'
-    };
-    const dirText = directionMap[direction] || 'ke samping';
-
     if (msgEl) {
+      if (direction === 'NO_FACE' || !direction) {
+        msgEl.innerHTML = 'Wajah Anda <b class="text-rose-400">tidak terdeteksi di kamera</b>. Kembali posisikan wajah Anda menghadap layar untuk melanjutkan ujian.';
+        return;
+      }
+
+      const directionMap = {
+        'Kanan': 'ke kanan',
+        'Kiri': 'ke kiri',
+        'Atas': 'ke atas',
+        'Bawah': 'ke bawah'
+      };
+      const dirText = directionMap[direction] || 'ke samping';
       msgEl.innerHTML = `Pandangan Anda terdeteksi menoleh <b class="text-rose-400">${dirText}</b>. Kembali hadapkan wajah Anda ke layar untuk melanjutkan ujian.`;
     }
   },
 
-  // Sembunyikan overlay freeze saat kembali fokus
   hideGazeFreeze() {
     this.isGazeFrozen = false;
     const overlay = document.getElementById('room-gaze-freeze-overlay');
@@ -487,24 +541,17 @@ const ExamRoom = {
             gazeDetail.className = 'font-bold text-rose-400 animate-pulse';
           }
 
-          // Jika wajah tidak terdeteksi selama ~3 detik (6 frame x 500ms), bekukan layar
           if (this.noFaceConsecutiveFrames === 6) {
             this.reportViolation('FACE_NOT_DETECTED', 'Wajah peserta tidak terdeteksi di kamera.');
-            this.showGazeFreeze('');
+            this.showGazeFreeze('NO_FACE');
           }
           return;
         }
 
-        // Wajah terdeteksi normal
         this.noFaceConsecutiveFrames = 0;
 
-        // ========================================
-        // DETEKSI ARAH PANDANGAN: KIRI/KANAN/ATAS/BAWAH
-        // ========================================
         const landmarks = detection.landmarks.positions;
 
-        // --- Horizontal (Kiri / Kanan) ---
-        // Titik 30 = Ujung Hidung, Titik 36 = Sudut Luar Mata Kiri, Titik 45 = Sudut Luar Mata Kanan
         const leftEyeOuterX = landmarks[36].x;
         const rightEyeOuterX = landmarks[45].x;
         const noseX = landmarks[30].x;
@@ -513,9 +560,6 @@ const ExamRoom = {
         const eyeDist = Math.abs(rightEyeOuterX - leftEyeOuterX);
         const ratioH = (noseX - eyeMidX) / (eyeDist || 1);
 
-        // --- Vertikal (Atas / Bawah) ---
-        // Hitung titik tengah Y dari kedua mata
-        // Mata kiri: landmarks 37, 38, 40, 41  |  Mata kanan: landmarks 43, 44, 46, 47
         const leftEyeTopY = (landmarks[37].y + landmarks[38].y) / 2;
         const leftEyeBotY = (landmarks[40].y + landmarks[41].y) / 2;
         const rightEyeTopY = (landmarks[43].y + landmarks[44].y) / 2;
@@ -524,37 +568,35 @@ const ExamRoom = {
         const noseY = landmarks[30].y;
         const ratioV = (noseY - eyeMidY) / (eyeDist || 1);
 
-        // Threshold deteksi
-        const H_THRESHOLD = 0.20;  // Horizontal (kanan/kiri)
-        const V_THRESHOLD = 0.30;  // Vertikal (atas/bawah) - lebih besar karena hidung secara natural di bawah mata
+        const H_THRESHOLD = 0.20;
+        const V_UP_THRESHOLD = 0.19;
+        const V_DOWN_THRESHOLD = 0.52;
 
-        const isLookingStraight = Math.abs(ratioH) <= H_THRESHOLD && ratioV <= 0.55 && ratioV >= 0.10;
+        const isLookingStraight = Math.abs(ratioH) <= H_THRESHOLD && ratioV <= V_DOWN_THRESHOLD && ratioV >= V_UP_THRESHOLD;
 
-        // Tentukan arah pandangan
         let gazeDirection = null;
-        if (Math.abs(ratioH) > H_THRESHOLD) {
+        const hExcess = Math.max(0, Math.abs(ratioH) - H_THRESHOLD);
+        const vUpExcess = Math.max(0, V_UP_THRESHOLD - ratioV);
+        const vDownExcess = Math.max(0, ratioV - V_DOWN_THRESHOLD);
+        const vExcess = Math.max(vUpExcess, vDownExcess);
+
+        if (vExcess > 0 && vExcess >= hExcess) {
+          gazeDirection = vUpExcess >= vDownExcess ? 'Atas' : 'Bawah';
+        } else if (hExcess > 0) {
           gazeDirection = ratioH < -H_THRESHOLD ? 'Kanan' : 'Kiri';
-        }
-        if (ratioV > 0.55) {
-          gazeDirection = 'Bawah';
-        } else if (ratioV < 0.10) {
-          gazeDirection = 'Atas';
         }
 
         if (isLookingStraight) {
-          // Fokus ke depan layar — TIDAK dianggap pelanggaran
           this.lookingAwayConsecutiveFrames = 0;
           if (gazeDetail) {
             gazeDetail.innerText = 'Fokus ke Layar ✅';
             gazeDetail.className = 'font-bold text-emerald-400';
           }
 
-          // Jika sebelumnya layar dibekukan, cabut freeze overlay
           if (this.isGazeFrozen) {
             this.hideGazeFreeze();
           }
         } else {
-          // Menoleh ke arah tertentu
           this.lookingAwayConsecutiveFrames++;
 
           const directionLabel = gazeDirection || 'Samping';
@@ -563,37 +605,30 @@ const ExamRoom = {
             gazeDetail.className = 'font-bold text-amber-400 animate-pulse';
           }
 
-          // Jika menoleh konsisten selama 3 frame berturut-turut (~1.5 detik), bekukan layar
           if (this.lookingAwayConsecutiveFrames >= 3) {
             this.lookAwayCounter++;
             if (lookCountEl) lookCountEl.innerText = this.lookAwayCounter;
 
-            // Bekukan layar (freeze overlay)
-            if (!this.isGazeFrozen) {
-              this.showGazeFreeze(directionLabel);
-            }
+            this.showGazeFreeze(directionLabel);
 
-            // Beri peringatan toast juga
             this.showGazeWarning(
               'Peringatan: Fokus ke Layar!',
               `Pandangan Anda terdeteksi menoleh ke ${directionLabel}. Layar dibekukan hingga Anda kembali menghadap depan.`
             );
 
-            // Setiap kelipatan 3 kali menoleh, catat sebagai pelanggaran resmi
             if (this.lookAwayCounter % 3 === 0) {
               this.reportViolation('LOOKING_AWAY', `Peserta terdeteksi menoleh ke ${directionLabel} sebanyak ${this.lookAwayCounter} kali.`);
             }
           }
         }
       } catch (err) {
-        // Abaikan frame error sesaat
       }
     }, 500);
   },
 
   showGazeWarning(title, message) {
     const now = Date.now();
-    if (now - this.lastWarningTime < 4000) return; // Jeda minimal 4 detik antar notifikasi
+    if (now - this.lastWarningTime < 4000) return;
     this.lastWarningTime = now;
 
     const Toast = Swal.mixin({
@@ -613,94 +648,74 @@ const ExamRoom = {
     });
   },
 
-  // ==========================================
-  // ANTI-CHEAT GUARDS: KEYBOARD LOCK & TAB DETECTION
-  // ==========================================
   attachAntiCheatGuards() {
-    // 1. Blokir Klik Kanan
     window.oncontextmenu = (e) => {
       e.preventDefault();
       return false;
     };
 
-    // 2. Blokir Copy, Paste, Cut
     window.oncopy = (e) => e.preventDefault();
     window.onpaste = (e) => e.preventDefault();
     window.oncut = (e) => e.preventDefault();
 
-    // 3. Blokir SEMUA Shortcuts Keyboard yang Berbahaya
     window.onkeydown = (e) => {
       const key = e.key.toLowerCase();
 
-      // --- Blokir tombol Print Screen / Screenshot ---
-      if (e.key === 'PrintScreen' || e.key === 'Snapshot') {
+      if (
+        e.key === 'PrintScreen' ||
+        (e.metaKey && e.shiftKey && ['s', '3', '4', '5'].includes(key)) ||
+        (e.ctrlKey && e.shiftKey && key === 's')
+      ) {
         e.preventDefault();
-        // Kosongkan clipboard agar hasil screenshot tidak tersimpan
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText('').catch(() => {});
-        }
-        this.reportViolation('SCREENSHOT_ATTEMPT', 'Peserta mencoba mengambil screenshot (PrintScreen).');
-        this.showScreenshotWarning();
+        this.handleScreenshotAttempt('Peserta menekan shortcut screenshot.');
         return false;
       }
 
-      // --- Blokir tombol F-keys ---
-      // F5 (refresh), F12 (dev tools)
       if (e.key === 'F12' || e.key === 'F5') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir Escape (mencegah keluar fullscreen) ---
       if (e.key === 'Escape') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir tombol Meta/Windows ---
       if (e.key === 'Meta' || e.key === 'OS') {
         e.preventDefault();
         return false;
       }
 
-      // --- Blokir Ctrl + kombinasi ---
       if (e.ctrlKey) {
-        // Ctrl+Shift+kombinasi (Dev Tools, Screenshot, dll.)
-        if (e.shiftKey && ['i', 'j', 'c', 's'].includes(key)) {
+        if (e.shiftKey && ['i', 'j', 'c'].includes(key)) {
           e.preventDefault();
-          if (key === 's') {
-            this.reportViolation('SCREENSHOT_ATTEMPT', 'Peserta mencoba screenshot (Ctrl+Shift+S).');
-            this.showScreenshotWarning();
-          }
           return false;
         }
 
-        // Ctrl+Tab & Ctrl+Shift+Tab (pindah tab)
         if (e.key === 'Tab') {
           e.preventDefault();
           return false;
         }
 
-        // Semua huruf berbahaya dengan Ctrl
         const blockedCtrlKeys = [
-          'u',  // View source
-          'c',  // Copy
-          'v',  // Paste
-          'w',  // Close tab
-          'n',  // New window
-          't',  // New tab
-          'l',  // Address bar
-          'd',  // Bookmark
-          'r',  // Refresh
-          'p',  // Print
-          's',  // Save page
-          'f',  // Find
-          'h',  // History
-          'j',  // Downloads
-          'g',  // Find next
-          'k',  // Link
-          'o',  // Open file
-          'q',  // Close browser (some browsers)
+          'u',
+          'c',
+          'v',
+          'w',
+          'n',
+          't',
+          'l',
+          'd',
+          'r',
+          'p',
+          's',
+          'f',
+          'h',
+          'j',
+          'g',
+          'k',
+          'o',
+          'q',
         ];
 
         if (blockedCtrlKeys.includes(key)) {
@@ -709,10 +724,7 @@ const ExamRoom = {
         }
       }
 
-      // --- Blokir Alt + kombinasi ---
       if (e.altKey) {
-        // Alt+Tab (tidak bisa ditangkap OS-level, tapi coba blokir)
-        // Alt+F4 (close window), Alt+D (address bar), Alt+Left/Right (navigation)
         e.preventDefault();
         return false;
       }
@@ -720,34 +732,31 @@ const ExamRoom = {
       return true;
     };
 
-    // 4. Deteksi Pindah Tab (visibilitychange) — LANGSUNG BEKUKAN LAYAR
+    window.onkeyup = (e) => {
+      if (e.key === 'PrintScreen' && !this.isSubmitted) {
+        this.handleScreenshotAttempt('Peserta menekan tombol PrintScreen.');
+      }
+    };
+
+    window.onbeforeprint = () => {
+      if (!this.isSubmitted) {
+        this.handleScreenshotAttempt('Peserta mencoba mencetak (Print) halaman ujian.');
+      }
+    };
+
     document.onvisibilitychange = () => {
       if (document.hidden && !this.isSubmitted) {
         this.reportViolation('TAB_LEFT', 'Peserta terdeteksi berpindah ke tab lain.');
-        this.showTabSwitchFreeze();
-      } else if (!document.hidden && !this.isSubmitted) {
-        // Tab kembali aktif: masuk kembali ke fullscreen lalu cabut freeze
-        this.enterFullscreen().then(() => this.checkFullscreenStatus());
-        this.hideTabSwitchFreeze();
       }
     };
 
-    // 5. Deteksi Jendela Kehilangan Fokus (blur) — LANGSUNG BEKUKAN LAYAR
     window.onblur = () => {
       if (!this.isSubmitted) {
+        this.showScreenshotShield();
         this.reportViolation('WINDOW_BLUR', 'Peserta membuka jendela / aplikasi lain.');
-        this.showTabSwitchFreeze();
       }
     };
 
-    window.onfocus = () => {
-      if (!this.isSubmitted) {
-        this.enterFullscreen().then(() => this.checkFullscreenStatus());
-        this.hideTabSwitchFreeze();
-      }
-    };
-
-    // 6. Deteksi Keluar Fullscreen
     const handleFsChange = () => {
       const isFull = this.checkFullscreenStatus();
       if (!isFull && !this.isSubmitted) {
@@ -759,7 +768,6 @@ const ExamRoom = {
     document.onwebkitfullscreenchange = handleFsChange;
     document.onmozfullscreenchange = handleFsChange;
 
-    // 7. Blokir beforeunload (mencegah refresh / navigasi keluar)
     window.onbeforeunload = (e) => {
       if (!this.isSubmitted) {
         e.preventDefault();
@@ -767,6 +775,45 @@ const ExamRoom = {
         return e.returnValue;
       }
     };
+  },
+  renderDynamicWatermark() {
+    const container = document.getElementById('room-dynamic-watermark');
+    if (!container) return;
+
+    const user = (typeof API !== 'undefined' && API.getUser()) || {};
+    const label = `${user.name || 'PESERTA'} • ID:${user.id || '-'} • EDULOCK`;
+
+    container.innerHTML = Array(24)
+      .fill(`<span>${label}</span>`)
+      .join('');
+  },
+
+  showScreenshotShield() {
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield && !this.isSubmitted) {
+      shield.classList.remove('hidden');
+    }
+  },
+
+  hideScreenshotShield() {
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield) shield.classList.add('hidden');
+    this.triggerFullscreen();
+    if (this.lockSystemKeyboard) this.lockSystemKeyboard();
+  },
+
+  async handleScreenshotAttempt(reason) {
+    if (this.isSubmitted) return;
+
+    this.showScreenshotShield();
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText('Dilarang mengambil screenshot selama ujian berlangsung (Edulock).');
+      }
+    } catch (e) {}
+
+    this.reportViolation('SCREENSHOT_ATTEMPT', reason);
   },
 
   reportViolation(type, notes) {
@@ -811,7 +858,6 @@ const ExamRoom = {
     this.isSubmitted = true;
 
     try {
-      // Simpan jawaban terakhir terlebih dahulu
       await this.triggerAutosave();
 
       const res = await API.post(`/api/sessions/${this.sessionId}/submit`);
@@ -851,47 +897,6 @@ const ExamRoom = {
     }
   },
 
-  // ==========================================
-  // TAB SWITCH FREEZE: Bekukan layar saat pindah tab/jendela
-  // ==========================================
-  showTabSwitchFreeze() {
-    const overlay = document.getElementById('room-tab-switch-freeze-overlay');
-    if (overlay) overlay.classList.remove('hidden');
-  },
-
-  hideTabSwitchFreeze() {
-    const overlay = document.getElementById('room-tab-switch-freeze-overlay');
-    if (overlay) overlay.classList.add('hidden');
-  },
-
-  // ==========================================
-  // SCREENSHOT WARNING: Peringatan saat mencoba screenshot
-  // ==========================================
-  showScreenshotWarning() {
-    // Tampilkan overlay hitam sesaat untuk merusak hasil screenshot
-    const overlay = document.getElementById('room-screenshot-block-overlay');
-    if (overlay) {
-      overlay.classList.remove('hidden');
-      setTimeout(() => overlay.classList.add('hidden'), 1500);
-    }
-
-    const Toast = Swal.mixin({
-      toast: true,
-      position: 'top',
-      showConfirmButton: false,
-      timer: 4000,
-      timerProgressBar: true,
-      background: '#881337',
-      color: '#ffffff'
-    });
-
-    Toast.fire({
-      icon: 'error',
-      title: '🚫 Screenshot Diblokir!',
-      text: 'Mengambil tangkapan layar DILARANG selama ujian berlangsung. Pelanggaran telah dicatat.'
-    });
-  },
-
   cleanup() {
     if (this.timerInterval) clearInterval(this.timerInterval);
     if (this.autosaveInterval) clearInterval(this.autosaveInterval);
@@ -909,20 +914,16 @@ const ExamRoom = {
       ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
     }
 
-    // Sembunyikan freeze overlay
     this.isGazeFrozen = false;
+    this.flaggedQuestions = new Set();
     const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
     if (freezeOverlay) freezeOverlay.classList.add('hidden');
 
-    // Sembunyikan tab switch freeze overlay
-    const tabFreezeOverlay = document.getElementById('room-tab-switch-freeze-overlay');
-    if (tabFreezeOverlay) tabFreezeOverlay.classList.add('hidden');
+    const shield = document.getElementById('room-screenshot-shield');
+    if (shield) shield.classList.add('hidden');
+    const wm = document.getElementById('room-dynamic-watermark');
+    if (wm) wm.innerHTML = '';
 
-    // Sembunyikan screenshot block overlay
-    const screenshotOverlay = document.getElementById('room-screenshot-block-overlay');
-    if (screenshotOverlay) screenshotOverlay.classList.add('hidden');
-
-    // Reset handlers
     window.oncontextmenu = null;
     window.oncopy = null;
     window.onpaste = null;
@@ -930,7 +931,6 @@ const ExamRoom = {
     window.onkeydown = null;
     document.onvisibilitychange = null;
     window.onblur = null;
-    window.onfocus = null;
     window.onbeforeunload = null;
     document.onfullscreenchange = null;
     document.onwebkitfullscreenchange = null;

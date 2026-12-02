@@ -4,7 +4,6 @@ function initSocket(io) {
   ioInstance = io;
 
   io.on('connection', (socket) => {
-    // Penyelenggara atau peserta join room ujian tertentu
     socket.on('join:exam', (data) => {
       const examId = data?.examId;
       if (examId) {
@@ -13,7 +12,6 @@ function initSocket(io) {
       }
     });
 
-    // Ketika peserta mengirim pelanggaran real-time
     socket.on('violation:report', (payload) => {
       if (payload?.examId) {
         io.to(`exam_${payload.examId}`).emit('violation:new', payload);
@@ -21,7 +19,6 @@ function initSocket(io) {
     });
 
     socket.on('disconnect', () => {
-      // Disconnect handling
     });
   });
 
@@ -38,8 +35,15 @@ function emitToExam(examId, eventName, data) {
   }
 }
 
+function emitGlobal(eventName, data) {
+  if (ioInstance) {
+    ioInstance.emit(eventName, data);
+  }
+}
+
 module.exports = {
   initSocket,
   getIO,
-  emitToExam
+  emitToExam,
+  emitGlobal
 };

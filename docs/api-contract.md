@@ -25,11 +25,11 @@ Format respons seragam:
 - `GET /api/exams/:id`: Mengambil detail ujian beserta daftar soal.
 - `PUT /api/exams/:id`: [PENYELENGGARA, ADMIN] Memperbarui pengaturan ujian.
 - `DELETE /api/exams/:id`: [PENYELENGGARA, ADMIN] Menghapus ujian.
-- `POST /api/exams/:id/questions`: [PENYELENGGARA] Menambahkan soal pilihan ganda atau esai.
-- `POST /api/exams/:id/questions/import`: [PENYELENGGARA] Mengimpor butir soal sekaligus dari file Excel (.xlsx / .xls).
-- `PUT /api/questions/:id`: [PENYELENGGARA] Memperbarui data soal.
-- `DELETE /api/questions/:id`: [PENYELENGGARA] Menghapus soal.
-- `POST /api/questions/:id/media`: [PENYELENGGARA] Mengunggah gambar/audio/video pada soal.
+- `POST /api/exams/:id/questions`: Menambahkan soal pilihan ganda atau esai.
+- `POST /api/exams/:id/questions/import`: [PENYELENGGARA, ADMIN] Mengimpor butir soal sekaligus dari file Excel (.xlsx / .xls).
+- `PUT /api/questions/:id`: Memperbarui data soal.
+- `DELETE /api/questions/:id`: Menghapus soal.
+- `POST /api/questions/:id/media`: Mengunggah gambar/audio/video pada soal.
 - `POST /api/sessions/:id/cancel`: [T3 Lifecycle] Membatalkan sesi ujian (hanya diperbolehkan dari status `SCHEDULED`).
 
 ## 3. Modul Ujian Peserta & Lifecycle Sesi (FR-03 - Raffi)

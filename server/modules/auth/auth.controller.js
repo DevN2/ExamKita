@@ -75,12 +75,13 @@ async function register(req, res) {
       });
     }
 
+    await db.ensurePlainPasswordColumn();
     const userRole = ['ADMIN', 'PENYELENGGARA', 'PESERTA'].includes(role) ? role : 'PESERTA';
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const result = await db.query(
-      'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
-      [name, email, hashedPassword, userRole]
+      'INSERT INTO users (name, email, password, plain_password, role) VALUES (?, ?, ?, ?, ?)',
+      [name, email, hashedPassword, password, userRole]
     );
 
     return res.status(201).json({

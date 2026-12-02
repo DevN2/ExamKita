@@ -15,7 +15,6 @@ const pool = mysql.createPool({
   charset: 'utf8mb4'
 });
 
-// Helper untuk eksekusi query
 async function query(sql, params = []) {
   try {
     const [results] = await pool.execute(sql, params);
@@ -26,12 +25,42 @@ async function query(sql, params = []) {
   }
 }
 
-// Cek koneksi awal
+let shuffleChoicesEnsured = false;
+let plainPasswordEnsured = false;
+
+async function ensureShuffleChoicesColumn() {
+  if (shuffleChoicesEnsured) return;
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM exams LIKE 'shuffle_choices'");
+    if (cols.length === 0) {
+      await pool.query('ALTER TABLE exams ADD COLUMN shuffle_choices TINYINT(1) DEFAULT 0 AFTER shuffle_questions');
+    }
+    shuffleChoicesEnsured = true;
+  } catch (err) {
+    console.warn('Peringatan pemeriksaan kolom shuffle_choices:', err.message);
+  }
+}
+
+async function ensurePlainPasswordColumn() {
+  if (plainPasswordEnsured) return;
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM users LIKE 'plain_password'");
+    if (cols.length === 0) {
+      await pool.query('ALTER TABLE users ADD COLUMN plain_password VARCHAR(255) NULL AFTER password');
+    }
+    plainPasswordEnsured = true;
+  } catch (err) {
+    console.warn('Peringatan pemeriksaan kolom plain_password:', err.message);
+  }
+}
+
 async function testConnection() {
   try {
     const connection = await pool.getConnection();
     console.log('✅ Berhasil terhubung ke database MySQL (' + (process.env.DB_NAME || 'examkita') + ')');
     connection.release();
+    await ensureShuffleChoicesColumn();
+    await ensurePlainPasswordColumn();
     return true;
   } catch (err) {
     console.error('❌ Gagal terhubung ke MySQL:', err.message);
@@ -43,5 +72,7 @@ async function testConnection() {
 module.exports = {
   pool,
   query,
-  testConnection
+  testConnection,
+  ensureShuffleChoicesColumn,
+  ensurePlainPasswordColumn
 };
