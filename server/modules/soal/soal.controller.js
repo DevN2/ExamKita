@@ -3,6 +3,7 @@ const multer = require('multer');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
+// Setup storage multer untuk media soal
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, path.join(__dirname, '../../uploads/media'));
@@ -15,23 +16,13 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 }
+  limits: { fileSize: 10 * 1024 * 1024 } // Max 10MB
 });
 
-function formatDateTimeForMysql(val) {
-  if (!val || val instanceof Date) return val;
-  const s = String(val).trim().replace('T', ' ');
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s)) {
-    return `${s}:00`;
-  }
-  return s;
-}
-
+// 1. Buat Ujian Baru
 async function createExam(req, res) {
   try {
-    await db.ensureShuffleChoicesColumn();
-
-    const { title, description, duration_minutes, start_time, end_time, shuffle_questions, shuffle_choices } = req.body;
+    const { title, description, duration_minutes, start_time, end_time, shuffle_questions } = req.body;
     if (!title || !start_time || !end_time) {
       return res.status(400).json({
         success: false,
@@ -39,24 +30,13 @@ async function createExam(req, res) {
       });
     }
 
-    const formattedStart = formatDateTimeForMysql(start_time);
-    const formattedEnd = formatDateTimeForMysql(end_time);
-
-    if (new Date(end_time) <= new Date(start_time)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Waktu selesai ujian harus lebih lambat dari waktu mulai.'
-      });
-    }
-
     const duration = parseInt(duration_minutes, 10) || 60;
     const shuffle = shuffle_questions ? 1 : 0;
-    const shuffleChoices = shuffle_choices ? 1 : 0;
 
     const result = await db.query(
-      `INSERT INTO exams (title, description, duration_minutes, start_time, end_time, shuffle_questions, shuffle_choices, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [title, description || '', duration, formattedStart, formattedEnd, shuffle, shuffleChoices, req.user.id]
+      `INSERT INTO exams (title, description, duration_minutes, start_time, end_time, shuffle_questions, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [title, description || '', duration, start_time, end_time, shuffle, req.user.id]
     );
 
     return res.status(201).json({
@@ -66,25 +46,25 @@ async function createExam(req, res) {
     });
   } catch (error) {
     console.error('Create exam error:', error);
-    return res.status(500).json({ success: false, message: 'Gagal membuat ujian baru: ' + error.message });
+    return res.status(500).json({ success: false, message: 'Gagal membuat ujian baru.' });
   }
 }
 
+// 2. Ambil Daftar Ujian
 async function getExams(req, res) {
   try {
     let sql = `
       SELECT e.*, u.name as creator_name,
         (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) as question_count,
-        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id) as participant_count,
-        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id AND s.status = 'IN_PROGRESS') as active_count,
-        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id AND s.status IN ('SUBMITTED', 'UNDER_REVIEW', 'GRADED')) as submitted_count
+        (SELECT COUNT(*) FROM exam_sessions s WHERE s.exam_id = e.id) as participant_count
       FROM exams e
       JOIN users u ON e.created_by = u.id
     `;
     const params = [];
 
+    // Jika Penyelenggara, tampilkan ujian yang dibuatnya atau yang dibuat oleh Admin agar Guru bisa menambahkan soal
     if (req.user.role === 'PENYELENGGARA') {
-      sql += ' WHERE e.created_by = ?';
+      sql += " WHERE (e.created_by = ? OR u.role = 'ADMIN')";
       params.push(req.user.id);
     }
 
@@ -101,6 +81,7 @@ async function getExams(req, res) {
   }
 }
 
+// 3. Ambil Detail Ujian Beserta Soal
 async function getExamById(req, res) {
   try {
     const { id } = req.params;
@@ -114,6 +95,7 @@ async function getExamById(req, res) {
       [id]
     );
 
+    // Parse choices JSON jika ada
     const parsedQuestions = questions.map((q) => {
       let choices = q.choices;
       if (typeof choices === 'string') {
@@ -139,30 +121,17 @@ async function getExamById(req, res) {
   }
 }
 
+// 4. Update Ujian
 async function updateExam(req, res) {
   try {
-    await db.ensureShuffleChoicesColumn();
     const { id } = req.params;
-    const existing = await db.query('SELECT * FROM exams WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
-    }
-    const cur = existing[0];
-    const {
-      title = cur.title,
-      description = cur.description,
-      duration_minutes = cur.duration_minutes,
-      start_time = cur.start_time,
-      end_time = cur.end_time,
-      shuffle_questions = cur.shuffle_questions,
-      shuffle_choices = cur.shuffle_choices
-    } = req.body;
+    const { title, description, duration_minutes, start_time, end_time, shuffle_questions } = req.body;
 
     await db.query(
       `UPDATE exams 
-       SET title = ?, description = ?, duration_minutes = ?, start_time = ?, end_time = ?, shuffle_questions = ?, shuffle_choices = ?
+       SET title = ?, description = ?, duration_minutes = ?, start_time = ?, end_time = ?, shuffle_questions = ?
        WHERE id = ?`,
-      [title, description, duration_minutes, formatDateTimeForMysql(start_time), formatDateTimeForMysql(end_time), shuffle_questions ? 1 : 0, shuffle_choices ? 1 : 0, id]
+      [title, description, duration_minutes, start_time, end_time, shuffle_questions ? 1 : 0, id]
     );
 
     return res.json({ success: true, message: 'Data ujian berhasil diperbarui.' });
@@ -172,6 +141,7 @@ async function updateExam(req, res) {
   }
 }
 
+// 5. Hapus Ujian
 async function deleteExam(req, res) {
   try {
     const { id } = req.params;
@@ -182,9 +152,10 @@ async function deleteExam(req, res) {
   }
 }
 
+// 6. Tambah Soal ke Ujian
 async function addQuestion(req, res) {
   try {
-    const { id } = req.params;
+    const { id } = req.params; // exam_id
     const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
 
     if (!question_text) {
@@ -211,9 +182,10 @@ async function addQuestion(req, res) {
   }
 }
 
+// 6b. Import Batch Soal dari Excel
 async function importQuestions(req, res) {
   try {
-    const { id } = req.params;
+    const { id } = req.params; // exam_id
     const { questions } = req.body;
 
     if (!Array.isArray(questions) || questions.length === 0) {
@@ -255,9 +227,10 @@ async function importQuestions(req, res) {
   }
 }
 
+// 7. Update Soal
 async function updateQuestion(req, res) {
   try {
-    const { id } = req.params;
+    const { id } = req.params; // question_id
     const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
 
     const choicesJson = choices ? (typeof choices === 'string' ? choices : JSON.stringify(choices)) : null;
@@ -276,6 +249,7 @@ async function updateQuestion(req, res) {
   }
 }
 
+// 8. Hapus Soal
 async function deleteQuestion(req, res) {
   try {
     const { id } = req.params;
@@ -286,9 +260,10 @@ async function deleteQuestion(req, res) {
   }
 }
 
+// 9. Upload Media Soal
 async function uploadQuestionMedia(req, res) {
   try {
-    const { id } = req.params;
+    const { id } = req.params; // question_id
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'File media tidak ditemukan.' });
     }
@@ -311,9 +286,10 @@ async function uploadQuestionMedia(req, res) {
   }
 }
 
+// 10. Batalkan Sesi Ujian (T3 P9: hanya bisa dari status SCHEDULED)
 async function cancelSession(req, res) {
   try {
-    const { id } = req.params;
+    const { id } = req.params; // session_id
     const sessions = await db.query('SELECT * FROM exam_sessions WHERE id = ?', [id]);
     if (sessions.length === 0) {
       return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });

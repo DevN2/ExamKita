@@ -1,103 +1,42 @@
+// Live Anti-Cheat Monitoring Dashboard (Deva - FR-04)
 const LiveMonitor = {
   currentExamId: null,
-  currentReviewSessionId: null,
-  currentExamData: null,
-  sessionsData: [],
-  violationsData: [],
-  currentFilter: 'ALL',
-  searchQuery: '',
-  showAllViolations: false,
   pollTimer: null,
 
-  async initFromSidebar() {
-    const selectEl = document.getElementById('monitor-exam-select');
-    try {
-      const res = await API.get('/api/exams');
-      const exams = res.data || [];
-      if (selectEl) {
-        selectEl.innerHTML = exams.length
-          ? exams.map((e) => `<option value="${e.id}">${e.title}</option>`).join('')
-          : '<option value="">Belum ada ujian</option>';
-      }
-
-      if (exams.length === 0) {
-        this.currentExamId = null;
-        document.getElementById('monitor-exam-title').innerText = 'Belum Ada Ujian';
-        document.getElementById('monitor-students-table-body').innerHTML =
-          '<tr><td colspan="5" class="text-center py-8 text-slate-400">Belum ada ujian yang dibuat.</td></tr>';
-        document.getElementById('monitor-violations-list').innerHTML =
-          '<li class="text-center py-6 text-slate-400 text-xs">Tidak ada pelanggaran.</li>';
-        return;
-      }
-
-      const targetId = this.currentExamId && exams.some((e) => Number(e.id) === Number(this.currentExamId))
-        ? this.currentExamId
-        : exams[0].id;
-      if (selectEl) selectEl.value = String(targetId);
-      await this.openMonitor(targetId);
-    } catch (err) {
-      console.error('Monitor init error:', err);
-    }
-  },
-
   async openMonitor(examId) {
-    if (!examId) return;
-    this.currentExamId = Number(examId);
+    this.currentExamId = examId;
     App.showView('view-live-monitor');
 
-    const selectEl = document.getElementById('monitor-exam-select');
-    if (selectEl && (!selectEl.options.length || selectEl.value !== String(examId))) {
-      try {
-        const examsRes = await API.get('/api/exams');
-        const exams = examsRes.data || [];
-        selectEl.innerHTML = exams.map((e) => `<option value="${e.id}">${e.title}</option>`).join('');
-        selectEl.value = String(examId);
-      } catch (e) {}
-    }
-
+    // Bergabung ke room socket ujian ini
     if (App.socket) {
-      App.socket.emit('join:exam', { examId: this.currentExamId });
+      App.socket.emit('join:exam', { examId });
 
-      App.socket.off('connect', this._onSocketConnect);
-      this._onSocketConnect = () => {
-        if (this.currentExamId) {
-          App.socket.emit('join:exam', { examId: this.currentExamId });
-        }
-      };
-      App.socket.on('connect', this._onSocketConnect);
-
+      // Dengarkan notifikasi pelanggaran realtime
       App.socket.off('violation:new');
       App.socket.on('violation:new', (data) => {
         this.handleIncomingViolation(data);
       });
 
+      // Dengarkan update sesi
       App.socket.off('session:update');
       App.socket.on('session:update', () => {
         this.fetchMonitoringData(false);
-        if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
-          this.openStudentReview(this.currentReviewSessionId, true);
-        }
       });
 
+      // Dengarkan capture baru
       App.socket.off('capture:new');
       App.socket.on('capture:new', () => {
         this.fetchMonitoringData(false);
-        if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
-          this.openStudentReview(this.currentReviewSessionId, true);
-        }
       });
     }
 
     await this.fetchMonitoringData(true);
 
+    // Polling cadangan setiap 10 detik jika socket terputus
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = setInterval(() => {
-      if (App.currentView === 'view-live-monitor') {
-        this.fetchMonitoringData(false);
-      } else if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
-        this.openStudentReview(this.currentReviewSessionId, true);
-      }
-    }, 8000);
+      this.fetchMonitoringData(false);
+    }, 10000);
   },
 
   async fetchMonitoringData(showLoading = false) {
@@ -107,332 +46,133 @@ const LiveMonitor = {
       const res = await API.get(`/api/exams/${this.currentExamId}/monitor`);
       const { exam, sessions, recentViolations, stats } = res.data;
 
-      this.currentExamData = exam;
-      this.sessionsData = sessions || [];
-      this.violationsData = recentViolations || [];
-
-      document.getElementById('monitor-exam-title').innerText = 'Monitoring Ujian';
-      const codeEl = document.getElementById('monitor-exam-code');
-      if (codeEl) codeEl.innerText = `EX-${String(exam.id).padStart(3, '0')}`;
-      const metaEl = document.getElementById('monitor-exam-meta');
-      if (metaEl) {
-        metaEl.innerText = `${exam.title} • ${new Date(exam.start_time).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} • ${exam.duration_minutes} Menit`;
-      }
-
+      document.getElementById('monitor-exam-title').innerText = exam.title;
       document.getElementById('stat-total-students').innerText = stats.totalParticipants;
       document.getElementById('stat-active-students').innerText = stats.inProgressCount;
       document.getElementById('stat-submitted-students').innerText = stats.submittedCount;
       document.getElementById('stat-violations-count').innerText = stats.violationCount;
 
-      this.updateFilterCounts();
-      this.renderParticipantTable();
-      this.renderViolationsLog();
+      this.renderParticipantCards(sessions);
+      this.renderViolationsLog(recentViolations);
     } catch (err) {
       console.error('Error fetching monitor data:', err);
     }
   },
 
-  setFilter(filter) {
-    this.currentFilter = filter;
-    document.querySelectorAll('.monitor-filter-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-mfilter') === filter;
-      btn.className = active
-        ? 'monitor-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold examkita-btn-primary'
-        : 'monitor-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-white';
-    });
-    this.renderParticipantTable();
-  },
+  renderParticipantCards(sessions) {
+    const grid = document.getElementById('monitor-students-grid');
+    if (!grid) return;
 
-  setSearch(q) {
-    this.searchQuery = (q || '').trim().toLowerCase();
-    this.renderParticipantTable();
-  },
-
-  toggleAllViolations() {
-    this.showAllViolations = !this.showAllViolations;
-    const btn = document.getElementById('btn-monitor-all-logs');
-    if (btn) btn.innerText = this.showAllViolations ? 'Tampilkan ringkas' : 'Lihat semua log >';
-    this.renderViolationsLog();
-  },
-
-  updateFilterCounts() {
-    const set = (id, v) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = String(v);
-    };
-    set('mcount-all', this.sessionsData.length);
-    set('mcount-active', this.sessionsData.filter((s) => s.status === 'IN_PROGRESS').length);
-    set('mcount-flagged', this.sessionsData.filter((s) => Number(s.violation_count) > 0).length);
-    set('mcount-done', this.sessionsData.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)).length);
-  },
-
-  renderParticipantTable() {
-    const tbody = document.getElementById('monitor-students-table-body');
-    if (!tbody) return;
-
-    const filtered = this.sessionsData.filter((s) => {
-      let matchFilter = true;
-      if (this.currentFilter === 'IN_PROGRESS') matchFilter = s.status === 'IN_PROGRESS';
-      else if (this.currentFilter === 'FLAGGED') matchFilter = Number(s.violation_count) > 0;
-      else if (this.currentFilter === 'DONE') matchFilter = ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status);
-
-      const matchQuery = !this.searchQuery ||
-        (s.student_name || '').toLowerCase().includes(this.searchQuery) ||
-        (s.student_email || '').toLowerCase().includes(this.searchQuery);
-      return matchFilter && matchQuery;
-    });
-
-    if (filtered.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="5" class="text-center py-10 text-slate-400">
-            <i class="fa-solid fa-user-clock text-2xl mb-2 block"></i>
-            Belum ada peserta yang sesuai dengan filter.
-          </td>
-        </tr>`;
+    if (sessions.length === 0) {
+      grid.innerHTML = `
+        <div class="col-span-full text-center py-12 text-slate-400 bg-white rounded-xl border border-dashed border-slate-300">
+          <i class="fa-solid fa-user-clock text-3xl mb-2"></i>
+          <p>Belum ada peserta yang memulai sesi ujian ini.</p>
+        </div>`;
       return;
     }
 
-    tbody.innerHTML = filtered
-      .map((s) => {
-        const vCount = Number(s.violation_count || 0);
-        const vBadgeClass = vCount > 0
-          ? 'border border-rose-500 text-rose-600 bg-rose-50'
-          : 'border border-slate-300 text-slate-600 bg-slate-100';
-
-        let statusPill = '<span class="px-3 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-300">Dijadwalkan</span>';
-        if (s.status === 'IN_PROGRESS') {
-          statusPill = '<span class="px-3 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-500">Mengerjakan</span>';
-        } else if (['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)) {
-          statusPill = '<span class="px-3 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-400">Selesai</span>';
-        } else if (s.status === 'CANCELLED') {
-          statusPill = '<span class="px-3 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-400">Dibatalkan</span>';
+    grid.innerHTML = sessions
+      .map(
+        (s) => `
+      <div class="bg-white rounded-xl border ${
+        s.violation_count > 0 ? 'border-rose-300 shadow-rose-100' : 'border-slate-200'
+      } shadow-sm p-4 relative overflow-hidden transition-all hover:shadow-md">
+        
+        ${
+          s.violation_count > 0
+            ? `<div class="absolute top-3 right-3 bg-rose-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm">
+                <i class="fa-solid fa-triangle-exclamation"></i> ${s.violation_count} Pelanggaran
+               </div>`
+            : ''
         }
 
-        const activityTime = s.latest_capture_time || s.submitted_at || s.started_at;
-        const activityStr = activityTime
-          ? new Date(activityTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-          : '-';
+        <div class="flex items-center gap-3 mb-3">
+          <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 font-bold text-sm">
+            ${s.student_name.charAt(0).toUpperCase()}
+          </div>
+          <div>
+            <h4 class="font-bold text-slate-800 text-sm leading-tight">${s.student_name}</h4>
+            <p class="text-[11px] text-slate-400">${s.student_email}</p>
+          </div>
+        </div>
 
-        return `
-          <tr class="hover:bg-slate-50/80 transition-colors">
-            <td class="py-3 pr-3">
-              <div class="font-bold text-[#1967ab]">${s.student_name}</div>
-              <div class="text-[11px] text-slate-400">${s.student_email}</div>
-            </td>
-            <td class="py-3 px-3 text-center">
-              <span class="inline-block min-w-[32px] px-2.5 py-0.5 rounded-md font-bold text-xs ${vBadgeClass}">${vCount}</span>
-            </td>
-            <td class="py-3 px-3 text-center">${statusPill}</td>
-            <td class="py-3 px-3 text-center text-slate-500">${activityStr}</td>
-            <td class="py-3 pl-3 text-right">
-              <button type="button" onclick="LiveMonitor.openStudentReview(${s.session_id})"
-                class="px-3.5 py-1 rounded-lg bg-[#eef4fa] hover:bg-[#1967ab] text-[#1967ab] hover:text-white border border-[#1967ab]/40 font-bold text-xs transition-colors">
-                Tinjau
+        <!-- Latest Webcam Capture Preview -->
+        <div class="bg-slate-900 rounded-lg aspect-video mb-3 flex items-center justify-center overflow-hidden relative group">
+          ${
+            s.latest_capture_url
+              ? `<img src="${s.latest_capture_url}" class="w-full h-full object-cover" alt="Webcam Capture">
+                 <div class="absolute bottom-1 right-2 text-[9px] bg-black/60 text-white px-1.5 py-0.5 rounded backdrop-blur">
+                   ${new Date(s.latest_capture_time).toLocaleTimeString('id-ID')}
+                 </div>`
+              : `<div class="text-center text-slate-500 text-xs">
+                   <i class="fa-solid fa-camera text-slate-600 text-xl mb-1"></i>
+                   <p>Menunggu tangkapan...</p>
+                 </div>`
+          }
+        </div>
+
+        <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+          <span class="px-2 py-0.5 rounded-full font-semibold text-[11px] ${
+            s.status === 'IN_PROGRESS'
+              ? 'bg-blue-100 text-blue-700 animate-pulse'
+              : s.status === 'GRADED'
+              ? 'bg-emerald-100 text-emerald-700'
+              : s.status === 'UNDER_REVIEW'
+              ? 'bg-amber-100 text-amber-700'
+              : 'bg-slate-100 text-slate-600'
+          }">
+            ${s.status}
+          </span>
+
+          <div class="flex items-center gap-2">
+            ${['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status) ? `
+              <button onclick="LiveMonitor.deleteStudentAnswers(${s.session_id}, '${s.student_name.replace(/'/g, "\\'")}')" 
+                class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 transition-colors flex items-center gap-1" 
+                title="Hapus jawaban peserta ini">
+                <i class="fa-solid fa-trash-can"></i> Hapus
               </button>
-            </td>
-          </tr>
-        `;
-      })
+            ` : ''}
+            <span class="text-slate-400 text-[11px]">
+              Mulai: ${s.started_at ? new Date(s.started_at).toLocaleTimeString('id-ID') : '-'}
+            </span>
+          </div>
+        </div>
+      </div>
+    `
+      )
       .join('');
   },
 
-  renderViolationsLog() {
+  renderViolationsLog(violations) {
     const logList = document.getElementById('monitor-violations-list');
     if (!logList) return;
 
-    if (this.violationsData.length === 0) {
-      logList.innerHTML = '<li class="text-center py-6 text-slate-400 text-xs">Tidak ada pelanggaran yang tercatat.</li>';
+    if (violations.length === 0) {
+      logList.innerHTML = `<li class="text-center py-4 text-slate-400 text-xs">Tidak ada pelanggaran yang tercatat.</li>`;
       return;
     }
 
-    const list = this.showAllViolations ? this.violationsData : this.violationsData.slice(0, 6);
-    logList.innerHTML = list
-      .map((v, idx) => {
-        const barColor = idx === 0 ? 'bg-rose-600' : v.violation_type === 'LOOKING_AWAY' ? 'bg-amber-500' : 'bg-rose-500';
-        const timeStr = new Date(v.occurred_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
-        return `
-          <li onclick="LiveMonitor.openStudentReview(${v.session_id})" class="py-2.5 flex items-stretch gap-2.5 cursor-pointer hover:bg-rose-50/40 px-1 rounded transition-colors">
-            <span class="w-1 rounded-full ${barColor} shrink-0"></span>
-            <div class="min-w-0">
-              <p class="text-[10px] text-slate-400 font-medium">${timeStr}</p>
-              <p class="text-xs font-bold text-slate-900 truncate">${v.student_name}</p>
-              <p class="text-[11px] text-slate-600 truncate">${v.violation_type}${v.notes ? ' — ' + v.notes : ''}</p>
-            </div>
-          </li>
-        `;
-      })
+    logList.innerHTML = violations
+      .map(
+        (v) => `
+      <li class="p-2.5 rounded-lg bg-rose-50/70 border border-rose-100 flex items-start gap-2 text-xs">
+        <i class="fa-solid fa-circle-exclamation text-rose-500 mt-0.5"></i>
+        <div class="flex-1">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-rose-900">${v.student_name}</span>
+            <span class="text-[10px] text-rose-500">${new Date(v.occurred_at).toLocaleTimeString('id-ID')}</span>
+          </div>
+          <p class="text-rose-700 font-medium text-[11px]">${v.violation_type} ${v.notes ? '- ' + v.notes : ''}</p>
+        </div>
+      </li>
+    `
+      )
       .join('');
   },
 
-  async openStudentReview(sessionId, silent = false) {
-    this.currentReviewSessionId = Number(sessionId);
-    if (!silent) App.showView('view-monitor-student');
-    const violationsContainer = document.getElementById('review-violations-list');
-    if (violationsContainer && !silent) {
-      violationsContainer.innerHTML = '<div class="text-center py-8 text-slate-400 text-xs"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Memuat detail peserta...</div>';
-    }
-
-    try {
-      const res = await API.get(`/api/sessions/${sessionId}/score`);
-      const { session, answers, violations, captures } = res.data;
-      const summaryRow = this.sessionsData.find((s) => Number(s.session_id) === Number(sessionId));
-
-      document.getElementById('review-exam-meta').innerText =
-        `${session.exam_title} • ${session.started_at ? 'Mulai ' + new Date(session.started_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''}`;
-      document.getElementById('review-student-avatar').innerText = App.getInitials(session.student_name);
-      document.getElementById('review-student-name').innerText = session.student_name;
-      document.getElementById('review-student-meta').innerText =
-        `${session.student_email} • Mulai ${session.started_at ? new Date(session.started_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-'}`;
-
-      const statusEl = document.getElementById('review-student-status');
-      if (statusEl) {
-        statusEl.innerText = session.status === 'IN_PROGRESS' ? 'Mengerjakan' : session.status;
-      }
-
-      const totalQ = (answers || []).length;
-      const answeredQ = (answers || []).filter((a) => a.student_answer && String(a.student_answer).trim() !== '').length;
-      document.getElementById('review-answered-count').innerHTML = `${answeredQ} <span class="text-xs font-semibold text-slate-400">/${totalQ}</span>`;
-      document.getElementById('review-violation-count').innerText = String((violations || []).length);
-
-      const delBtn = document.getElementById('review-delete-session-btn');
-      if (delBtn) {
-        delBtn.onclick = () => this.deleteSession(sessionId);
-      }
-
-      const latestCap = (captures && captures[0]) || (summaryRow && summaryRow.latest_capture_url ? { image_url: summaryRow.latest_capture_url, captured_at: summaryRow.latest_capture_time, capture_type: 'WEBCAM' } : null);
-      const capContainer = document.getElementById('review-latest-capture');
-      if (capContainer) {
-        capContainer.innerHTML = latestCap && latestCap.image_url
-          ? `<img src="${latestCap.image_url}" class="w-full h-full object-cover" alt="Tangkapan Webcam">`
-          : '<div class="text-center text-slate-400 p-4"><i class="fa-solid fa-camera text-2xl mb-1 block"></i>Belum ada tangkapan kamera</div>';
-      }
-
-      const capMeta = document.getElementById('review-capture-meta');
-      if (capMeta) {
-        const lastViolation = violations && violations[0];
-        capMeta.innerHTML = `
-          <div class="bg-[#eef4fa] rounded-xl p-2.5">
-            <span class="text-[10px] text-slate-400 block">Terakhir</span>
-            <span class="text-xs font-bold text-[#1967ab]">${lastViolation ? lastViolation.violation_type : 'Normal'}</span>
-          </div>
-          <div class="bg-[#eef4fa] rounded-xl p-2.5">
-            <span class="text-[10px] text-slate-400 block">Tangkapan</span>
-            <span class="text-xs font-bold text-[#1967ab]">${(captures || []).length} Foto</span>
-          </div>
-          <div class="bg-[#eef4fa] rounded-xl p-2.5">
-            <span class="text-[10px] text-slate-400 block">Waktu</span>
-            <span class="text-xs font-bold text-[#1967ab]">${latestCap && latestCap.captured_at ? new Date(latestCap.captured_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
-          </div>
-        `;
-      }
-
-      if (violationsContainer) {
-        if (!violations || violations.length === 0) {
-          violationsContainer.innerHTML = `
-            <div class="py-10 text-center bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-700 text-xs font-semibold">
-              <i class="fa-solid fa-shield-check text-2xl mb-2 block text-emerald-500"></i>
-              Tidak ada pelanggaran tercatat pada sesi peserta ini.
-            </div>`;
-        } else {
-          violationsContainer.innerHTML = violations
-            .map((v, idx) => {
-              const thumb = captures && captures[idx] ? captures[idx].image_url : (latestCap ? latestCap.image_url : null);
-              return `
-                <div class="p-3.5 rounded-xl border border-sky-200 bg-[#eef5fc]/60 flex flex-col sm:flex-row gap-3.5 items-start">
-                  <div class="w-full sm:w-40 aspect-video rounded-lg bg-[#0e4980] overflow-hidden shrink-0 flex items-center justify-center text-blue-200 text-[10px]">
-                    ${thumb ? `<img src="${thumb}" class="w-full h-full object-cover" alt="Bukti">` : '<span><i class="fa-solid fa-camera-slash mr-1"></i>Tanpa Foto</span>'}
-                  </div>
-                  <div class="flex-1 min-w-0">
-                    <p class="text-[11px] text-slate-400 font-medium">${new Date(v.occurred_at).toLocaleString('id-ID')}</p>
-                    <h4 class="font-bold text-slate-900 text-sm mt-0.5">${v.violation_type}</h4>
-                    <p class="text-xs text-slate-600 mt-0.5">${v.notes || 'Aktivitas mencurigakan terdeteksi oleh sistem pengawas.'}</p>
-                    <div class="flex items-center gap-2 mt-2.5">
-                      <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-300">Tercatat</span>
-                    </div>
-                  </div>
-                </div>
-              `;
-            })
-            .join('');
-        }
-      }
-    } catch (err) {
-      if (violationsContainer) {
-        violationsContainer.innerHTML = `<div class="text-center text-rose-500 py-8 text-xs">${err.message}</div>`;
-      }
-    }
-  },
-
-  backToMonitor() {
-    this.currentReviewSessionId = null;
-    App.showView('view-live-monitor');
-    this.fetchMonitoringData(false);
-  },
-
-  async deleteSession(sessionId) {
-    const confirm = await Swal.fire({
-      icon: 'warning',
-      title: 'Hapus Jawaban Peserta?',
-      text: 'Jawaban, nilai, tangkapan kamera, dan log pelanggaran sesi ini akan dihapus permanen.',
-      showCancelButton: true,
-      confirmButtonColor: '#e11d48',
-      cancelButtonColor: '#64748b',
-      confirmButtonText: 'Ya, Hapus',
-      cancelButtonText: 'Batal'
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    try {
-      await API.delete(`/api/sessions/${sessionId}`);
-      Swal.fire({
-        icon: 'success',
-        title: 'Terhapus',
-        text: 'Sesi peserta berhasil dihapus.',
-        timer: 1500,
-        showConfirmButton: false
-      });
-      this.backToMonitor();
-    } catch (err) {
-      Swal.fire({
-        icon: 'error',
-        title: 'Gagal Menghapus',
-        text: err.message
-      });
-    }
-  },
-
   handleIncomingViolation(data) {
-    if (data && data.examId && Number(data.examId) !== Number(this.currentExamId)) {
-      return;
-    }
-
-    if (data && data.sessionId) {
-      const targetRow = this.sessionsData.find((s) => Number(s.session_id) === Number(data.sessionId));
-      if (targetRow) {
-        targetRow.violation_count = data.sessionViolationCount !== undefined
-          ? Number(data.sessionViolationCount)
-          : Number(targetRow.violation_count || 0) + 1;
-      }
-      this.violationsData.unshift({
-        id: data.id || Date.now(),
-        session_id: data.sessionId,
-        violation_type: data.type,
-        occurred_at: data.occurredAt || new Date().toISOString(),
-        notes: data.notes || '',
-        student_name: data.studentName || 'Peserta'
-      });
-      const statEl = document.getElementById('stat-violations-count');
-      if (statEl) {
-        const nextTotal = this.sessionsData.reduce((sum, s) => sum + Number(s.violation_count || 0), 0);
-        statEl.innerText = String(nextTotal);
-      }
-      this.updateFilterCounts();
-      this.renderParticipantTable();
-      this.renderViolationsLog();
-    }
-
+    // Tampilkan notifikasi toast langsung
     const toast = Swal.mixin({
       toast: true,
       position: 'top-end',
@@ -443,13 +183,56 @@ const LiveMonitor = {
 
     toast.fire({
       icon: 'warning',
-      title: 'Pelanggaran Terdeteksi!',
+      title: `⚠️ Pelanggaran Terdeteksi!`,
       text: `${data.studentName}: ${data.type} ${data.notes ? `(${data.notes})` : ''}`
     });
 
+    // Refresh data monitoring
     this.fetchMonitoringData(false);
-    if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId && Number(this.currentReviewSessionId) === Number(data.sessionId)) {
-      this.openStudentReview(this.currentReviewSessionId, true);
+  },
+
+  async deleteStudentAnswers(sessionId, studentName) {
+    const confirmation = await Swal.fire({
+      title: 'Hapus Jawaban Peserta?',
+      html: `
+        <div class="text-left text-xs text-slate-600 space-y-2">
+          <p>Anda akan menghapus semua jawaban milik <b class="text-slate-800">${studentName}</b>.</p>
+          <ul class="list-disc pl-4 space-y-1">
+            <li><b class="text-rose-600">Semua jawaban akan dihapus permanen.</b></li>
+            <li>Nilai akhir akan direset.</li>
+            <li>Status sesi akan berubah menjadi <b>CANCELLED</b>.</li>
+          </ul>
+          <p class="text-rose-600 font-bold mt-2">⚠️ Tindakan ini tidak dapat dibatalkan!</p>
+        </div>
+      `,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Ya, Hapus Jawaban',
+      cancelButtonText: 'Batal'
+    });
+
+    if (!confirmation.isConfirmed) return;
+
+    try {
+      const res = await API.delete(`/api/sessions/${sessionId}/answers`);
+      Swal.fire({
+        icon: 'success',
+        title: 'Jawaban Dihapus',
+        text: res.message || 'Jawaban peserta berhasil dihapus.',
+        timer: 2000,
+        showConfirmButton: false
+      });
+
+      // Refresh data monitoring
+      this.fetchMonitoringData(true);
+    } catch (err) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Menghapus',
+        text: err.message || 'Terjadi kesalahan saat menghapus jawaban.'
+      });
     }
   }
 };

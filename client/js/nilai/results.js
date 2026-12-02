@@ -1,79 +1,57 @@
+// Riwayat Nilai Peserta (Agniya - FR-05)
 const PesertaResults = {
-  socketBound: false,
-
-  bindSocketEvents() {
-    if (this.socketBound || typeof App === 'undefined' || !App.socket) return;
-    this.socketBound = true;
-    App.socket.on('session:update', (data) => {
-      const curUser = API.getUser();
-      if (App.currentView === 'view-peserta-results' && (!data || !data.userId || (curUser && Number(data.userId) === Number(curUser.id)))) {
-        this.loadResults();
-      }
-    });
-  },
-
   async loadResults() {
-    this.bindSocketEvents();
-    const tbody = document.getElementById('peserta-results-table-body');
-    const fallback = document.getElementById('peserta-results-list');
-    if (!tbody) return;
+    const container = document.getElementById('peserta-results-list');
+    if (!container) return;
 
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="5" class="text-center py-10 text-slate-400 text-xs">
-          <i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Memuat riwayat nilai ujian...
-        </td>
-      </tr>`;
-    if (fallback) fallback.innerHTML = '';
+    container.innerHTML = `
+      <div class="col-span-full text-center py-12 text-slate-400">
+        <i class="fa-solid fa-spinner fa-spin text-2xl mb-2"></i>
+        <p>Memuat riwayat nilai ujian...</p>
+      </div>`;
 
     try {
       const res = await API.get('/api/my-results');
-      const results = res.data || [];
+      const results = res.data;
 
       if (results.length === 0) {
-        tbody.innerHTML = '';
-        if (fallback) {
-          fallback.innerHTML = `
-            <div class="py-10 text-center text-slate-500">
-              <i class="fa-solid fa-square-poll-vertical text-slate-300 text-4xl mb-2"></i>
-              <p class="font-bold text-sm">Belum ada hasil ujian yang tersedia.</p>
-              <p class="text-xs text-slate-400 mt-1">Selesaikan ujian terlebih dahulu untuk melihat rekap nilai.</p>
-            </div>`;
-        }
+        container.innerHTML = `
+          <div class="col-span-full bg-white rounded-xl p-8 text-center border border-dashed border-slate-300 text-slate-500">
+            <i class="fa-solid fa-square-poll-vertical text-slate-300 text-4xl mb-3"></i>
+            <p class="font-medium">Belum ada hasil ujian yang tersedia.</p>
+            <p class="text-xs text-slate-400 mt-1">Selesaikan ujian terlebih dahulu untuk melihat rekap nilai.</p>
+          </div>`;
         return;
       }
 
-      tbody.innerHTML = results
-        .map((r) => {
-          const pgCell = Number(r.pg_max) > 0 ? `${r.pg_score}/${r.pg_max}` : '-';
-          let essayCell = '-';
-          if (Number(r.essay_count) > 0) {
-            essayCell = Number(r.ungraded_essay_count) > 0
-              ? '<span class="text-slate-500 font-medium">Dinilai</span>'
-              : `${r.essay_score}/${r.essay_max}`;
-          }
-          const totalCell = r.final_score !== null && r.final_score !== undefined ? Math.round(Number(r.final_score)) : '-';
-          const isGraded = r.status === 'GRADED';
-          const statusBadge = isGraded
-            ? '<span class="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#d4f5dd] text-[#15803d]">Selesai</span>'
-            : '<span class="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#fef3c7] text-[#a16207]">Menunggu esai</span>';
+      container.innerHTML = results
+        .map(
+          (r) => `
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-shadow flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${
+              r.status === 'GRADED' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+            }">
+              ${r.status === 'GRADED' ? 'SELESAI DINILAI' : 'MENUNGGU KOREKSI'}
+            </span>
+            <h3 class="font-bold text-slate-800 text-base mt-2">${r.exam_title}</h3>
+            <p class="text-xs text-slate-400 mt-1">
+              <i class="fa-regular fa-calendar-check mr-1"></i> Dikirim: ${new Date(r.submitted_at).toLocaleString('id-ID')}
+            </p>
+          </div>
 
-          return `
-            <tr class="hover:bg-slate-50/70 transition-colors">
-              <td class="py-4 pr-4">
-                <div class="font-bold text-slate-900">${r.exam_title}</div>
-                <div class="text-xs text-slate-400 mt-0.5">EX-${String(r.exam_id).padStart(3, '0')} • ${new Date(r.submitted_at).toLocaleString('id-ID')}</div>
-              </td>
-              <td class="py-4 px-4 text-center font-medium text-slate-700">${pgCell}</td>
-              <td class="py-4 px-4 text-center font-medium text-slate-700">${essayCell}</td>
-              <td class="py-4 px-4 text-center font-extrabold text-slate-900 text-base">${totalCell}</td>
-              <td class="py-4 pl-4 text-right">${statusBadge}</td>
-            </tr>
-          `;
-        })
+          <div class="text-right">
+            <span class="text-xs text-slate-400 block font-medium">Nilai Akhir</span>
+            <span class="text-3xl font-extrabold ${r.status === 'GRADED' ? 'text-emerald-600' : 'text-slate-400'}">
+              ${r.final_score !== null ? r.final_score : '-'}
+            </span>
+          </div>
+        </div>
+      `
+        )
         .join('');
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-rose-500 py-8 text-xs">${err.message}</td></tr>`;
+      container.innerHTML = `<div class="col-span-full text-center text-red-500 py-6">${err.message}</div>`;
     }
   }
 };

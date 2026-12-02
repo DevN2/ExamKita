@@ -1,17 +1,11 @@
-# ExamKita (Edulock) - Secure Online Exam Platform
-Tugas Besar Rekayasa Perangkat Lunak (RPL)
-Kelompok 3 RPL, Program Studi Teknik Komputer, UPI Kampus di Cibiru  
-anggota kelompok:
-1. Agniya Nurmaisa (2504184)
-2. Deva Naufal (2505939)
-3. Nauval Rizky Setiawan (2503601)
-4. Raffi Dewanda (2504058)
-5. Shiva Aulia Kharami (2521407)
-
+# 🛡️ ExamKita (Edulock) - Secure Online Exam Platform
+> **Tugas Besar Rekayasa Perangkat Lunak (RPL)**  
+> **Kelompok 3 RPL**, Program Studi Teknik Komputer, UPI Kampus di Cibiru  
+> Berdasarkan Analisis SRS, Requirement Canvas, Use Case, Activity, Class Diagram, Sequence Diagram, dan State Machine (P2 s/d P9).
 
 ---
 
-## Ringkasan Proyek
+## 📌 Ringkasan Proyek
 **ExamKita (Edulock)** adalah platform ujian online aman (*anti-cheating secure exam*) yang dirancang untuk mencegah kecurangan selama pengerjaan ujian berbasis browser dengan pengawasan *real-time* berbasis Socket.IO dan tangkapan kamera berkala.
 
 Platform ini mengimplementasikan **3 Peran Pengguna (Aktor)**:
@@ -21,7 +15,7 @@ Platform ini mengimplementasikan **3 Peran Pengguna (Aktor)**:
 
 ---
 
-## Pembagian Tugas & Pemetaan FR (SRS)
+## 👥 Pembagian Tugas & Pemetaan FR (SRS)
 | Anggota | Modul / Peran | Tanggung Jawab & Implementasi |
 | :--- | :--- | :--- |
 | **Muhammad Nauval** | **FR-01 & Backend Inti** | Inisialisasi repo, skema database MySQL (`db/schema.sql`, `db.js`), autentikasi JWT, middleware RBAC, manajemen akun pengguna (`modules/users`), dan keamanan dasar. |
@@ -32,7 +26,7 @@ Platform ini mengimplementasikan **3 Peran Pengguna (Aktor)**:
 
 ---
 
-## Siklus Hidup Sesi Ujian (*State Machine Lifecycle - P9*)
+## 🔄 Siklus Hidup Sesi Ujian (*State Machine Lifecycle - P9*)
 Sistem mengimplementasikan 6 status sesi pengerjaan ujian:
 ```
 [SCHEDULED] --(startExam)--> [IN_PROGRESS] --(submitExam / timeUp)--> [SUBMITTED]
@@ -48,7 +42,7 @@ Sistem mengimplementasikan 6 status sesi pengerjaan ujian:
 
 ---
 
-## Struktur Direktori
+## 📁 Struktur Direktori
 ```text
 ExamKita/
 ├── package.json               # Dependensi & script proyek
@@ -92,7 +86,7 @@ ExamKita/
 
 ---
 
-## Panduan Menjalankan Proyek di Laptop
+## 🚀 Panduan Menjalankan Proyek di Laptop
 
 ### 1. Prasyarat
 * **Node.js** (v18 ke atas) terpasang di komputer.
@@ -116,11 +110,11 @@ Jalankan server aplikasi:
 npm start
 ```
 Buka browser dan akses:  
-**`http://localhost:3000`**
+👉 **`http://localhost:3000`**
 
 ---
 
-## Akun Demo Pengujian Bawaan (*Seed Data*)
+## 🔑 Akun Demo Pengujian Bawaan (*Seed Data*)
 Gunakan akun bawaan berikut untuk menguji masing-masing peran (atau klik tombol cepat di halaman login):
 
 | Peran | Alamat Email | Kata Sandi | Hak Akses Utama |

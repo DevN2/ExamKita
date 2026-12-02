@@ -1,3 +1,4 @@
+// Login & Auth Manager
 const Auth = {
   init() {
     const loginForm = document.getElementById('form-login');
@@ -6,37 +7,11 @@ const Auth = {
     }
   },
 
-  togglePasswordVisibility() {
-    const input = document.getElementById('login-password');
-    const eye = document.getElementById('login-password-eye');
-    if (!input) return;
-    if (input.type === 'password') {
-      input.type = 'text';
-      if (eye) eye.className = 'fa-regular fa-eye-slash';
-    } else {
-      input.type = 'password';
-      if (eye) eye.className = 'fa-regular fa-eye';
-    }
-  },
-
-  showForgotPassword() {
-    Swal.fire({
-      icon: 'info',
-      title: 'Lupa Kata Sandi?',
-      text: 'Silakan hubungi Admin atau Penyelenggara ujian untuk mereset kata sandi akun Anda.',
-      confirmButtonColor: '#1967ab'
-    });
-  },
-
   async handleLogin(e) {
     e.preventDefault();
     const email = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
     const btnSubmit = document.getElementById('btn-login-submit');
-    const errBanner = document.getElementById('login-error-banner');
-    const errText = document.getElementById('login-error-text');
-
-    if (errBanner) errBanner.classList.add('hidden');
 
     try {
       btnSubmit.disabled = true;
@@ -56,29 +31,23 @@ const Auth = {
 
       setTimeout(() => {
         App.init();
-      }, 450);
+      }, 500);
     } catch (err) {
-      if (errBanner && errText) {
-        errText.innerText = err.message || 'Email atau kata sandi salah. Harap coba lagi.';
-        errBanner.classList.remove('hidden');
-      } else {
-        Swal.fire({
-          icon: 'error',
-          title: 'Gagal Masuk',
-          text: err.message || 'Email atau password salah.'
-        });
-      }
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Masuk',
+        text: err.message || 'Email atau password salah.'
+      });
     } finally {
       btnSubmit.disabled = false;
-      btnSubmit.innerHTML = '<span>Masuk</span>';
+      btnSubmit.innerHTML = '<span>Masuk ke Sistem</span> <i class="fa-solid fa-arrow-right ml-2"></i>';
     }
   },
 
+  // Helper cepat untuk demo / pengujian
   fillDemo(email, password) {
     document.getElementById('login-email').value = email;
     document.getElementById('login-password').value = password;
-    const errBanner = document.getElementById('login-error-banner');
-    if (errBanner) errBanner.classList.add('hidden');
   }
 };
 

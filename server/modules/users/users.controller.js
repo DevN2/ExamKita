@@ -3,9 +3,8 @@ const db = require('../../db/db');
 
 async function getAllUsers(req, res) {
   try {
-    await db.ensurePlainPasswordColumn();
     const users = await db.query(
-      'SELECT id, name, email, role, plain_password, created_at FROM users ORDER BY created_at DESC'
+      'SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC'
     );
     return res.json({
       success: true,
@@ -20,7 +19,6 @@ async function getAllUsers(req, res) {
 
 async function createUser(req, res) {
   try {
-    await db.ensurePlainPasswordColumn();
     const { name, email, password, role } = req.body;
     if (!name || !email || !password || !role) {
       return res.status(400).json({
@@ -39,13 +37,13 @@ async function createUser(req, res) {
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const result = await db.query(
-      'INSERT INTO users (name, email, password, plain_password, role) VALUES (?, ?, ?, ?, ?)',
-      [name, email, hashedPassword, password, role]
+      'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+      [name, email, hashedPassword, role]
     );
 
     return res.status(201).json({
       success: true,
-      data: { id: result.insertId, name, email, role, plain_password: password },
+      data: { id: result.insertId, name, email, role },
       message: 'Pengguna baru berhasil dibuat.'
     });
   } catch (error) {
@@ -77,44 +75,6 @@ async function updateUserRole(req, res) {
   }
 }
 
-async function updateUserPassword(req, res) {
-  try {
-    await db.ensurePlainPasswordColumn();
-    const { id } = req.params;
-    const { password } = req.body;
-
-    if (!password || String(password).trim().length < 4) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password baru minimal 4 karakter.'
-      });
-    }
-
-    const newPassword = String(password);
-    const existing = await db.query('SELECT id FROM users WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Pengguna tidak ditemukan.'
-      });
-    }
-
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await db.query(
-      'UPDATE users SET password = ?, plain_password = ? WHERE id = ?',
-      [hashedPassword, newPassword, id]
-    );
-
-    return res.json({
-      success: true,
-      message: 'Password pengguna berhasil diperbarui.'
-    });
-  } catch (error) {
-    console.error('Update password error:', error);
-    return res.status(500).json({ success: false, message: 'Gagal mengubah password pengguna.' });
-  }
-}
-
 async function deleteUser(req, res) {
   try {
     const { id } = req.params;
@@ -140,6 +100,5 @@ module.exports = {
   getAllUsers,
   createUser,
   updateUserRole,
-  updateUserPassword,
   deleteUser
 };

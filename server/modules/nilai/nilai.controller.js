@@ -1,8 +1,7 @@
-const fs = require('fs');
-const path = require('path');
 const db = require('../../db/db');
-const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
+const { emitToExam } = require('../../sockets/monitoring');
 
+// 1. Ambil Detail Nilai & Jawaban Sesi Ujian (untuk Penyelenggara Mengoreksi)
 async function getSessionScore(req, res) {
   try {
     const sessionId = req.params.id;
@@ -22,6 +21,7 @@ async function getSessionScore(req, res) {
 
     const session = sessions[0];
 
+    // Ambil semua soal dan jawaban peserta
     const answers = await db.query(
       `SELECT q.id as question_id, q.question_text, q.question_type, q.weight,
               q.choices, q.correct_answer,
@@ -33,20 +33,12 @@ async function getSessionScore(req, res) {
       [sessionId, session.exam_id]
     );
 
+    // Ambil log pelanggaran untuk sesi ini
     const violations = await db.query(
       `SELECT id, violation_type, occurred_at, notes
        FROM violations
        WHERE session_id = ?
-       ORDER BY occurred_at DESC`,
-      [sessionId]
-    );
-
-    const captures = await db.query(
-      `SELECT id, capture_type, image_url, captured_at
-       FROM captures
-       WHERE session_id = ?
-       ORDER BY captured_at DESC
-       LIMIT 20`,
+       ORDER BY occurred_at ASC`,
       [sessionId]
     );
 
@@ -55,8 +47,7 @@ async function getSessionScore(req, res) {
       data: {
         session,
         answers,
-        violations,
-        captures
+        violations
       }
     });
   } catch (error) {
@@ -65,94 +56,50 @@ async function getSessionScore(req, res) {
   }
 }
 
+// 2. Beri Nilai Esai Manual (PUT /api/answers/:id/grade - T10 manualGradingSaved)
 async function gradeEssayAnswer(req, res) {
   try {
     const answerId = req.params.id;
-    const { essay_score, session_id, question_id } = req.body;
+    const { essay_score } = req.body;
 
     const numericScore = parseFloat(essay_score);
     if (isNaN(numericScore) || numericScore < 0) {
       return res.status(400).json({ success: false, message: 'Nilai esai harus berupa angka valid >= 0.' });
     }
 
-    let answers = [];
-    if (answerId && answerId !== '0' && answerId !== 'null') {
-      answers = await db.query(
-        `SELECT a.*, q.weight, q.exam_id, s.id as session_id, s.user_id
-         FROM answers a
-         JOIN questions q ON a.question_id = q.id
-         JOIN exam_sessions s ON a.session_id = s.id
-         WHERE a.id = ?`,
-        [answerId]
-      );
-    }
+    // Ambil answer dan bobot soal
+    const answers = await db.query(
+      `SELECT a.*, q.weight, q.exam_id, s.id as session_id
+       FROM answers a
+       JOIN questions q ON a.question_id = q.id
+       JOIN exam_sessions s ON a.session_id = s.id
+       WHERE a.id = ?`,
+      [answerId]
+    );
 
-    let targetAnswerId = answers.length > 0 ? answers[0].id : null;
-    let sessionId;
-    let examId;
-    let studentUserId;
-    let questionWeight;
-
-    if (answers.length > 0) {
-      sessionId = answers[0].session_id;
-      examId = answers[0].exam_id;
-      studentUserId = answers[0].user_id;
-      questionWeight = answers[0].weight;
-    } else if (session_id && question_id) {
-      const meta = await db.query(
-        `SELECT s.id as session_id, s.exam_id, s.user_id, q.weight
-         FROM exam_sessions s
-         JOIN questions q ON q.id = ? AND q.exam_id = s.exam_id
-         WHERE s.id = ?`,
-        [question_id, session_id]
-      );
-      if (meta.length === 0) {
-        return res.status(404).json({ success: false, message: 'Sesi atau soal tidak ditemukan.' });
-      }
-      sessionId = meta[0].session_id;
-      examId = meta[0].exam_id;
-      studentUserId = meta[0].user_id;
-      questionWeight = meta[0].weight;
-
-      if (numericScore > questionWeight) {
-        return res.status(400).json({
-          success: false,
-          message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${questionWeight}).`
-        });
-      }
-
-      await db.query(
-        `INSERT INTO answers (session_id, question_id, student_answer, essay_score, graded_by, graded_at)
-         VALUES (?, ?, '', ?, ?, NOW())
-         ON DUPLICATE KEY UPDATE essay_score = VALUES(essay_score), graded_by = VALUES(graded_by), graded_at = NOW()`,
-        [sessionId, question_id, numericScore, req.user.id]
-      );
-      const inserted = await db.query(
-        'SELECT id FROM answers WHERE session_id = ? AND question_id = ? LIMIT 1',
-        [sessionId, question_id]
-      );
-      targetAnswerId = inserted[0] ? inserted[0].id : null;
-    } else {
+    if (answers.length === 0) {
       return res.status(404).json({ success: false, message: 'Jawaban tidak ditemukan.' });
     }
 
-    if (numericScore > questionWeight) {
+    const answer = answers[0];
+    if (numericScore > answer.weight) {
       return res.status(400).json({
         success: false,
-        message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${questionWeight}).`
+        message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${answer.weight}).`
       });
     }
 
-    if (answers.length > 0) {
-      await db.query(
-        `UPDATE answers 
-         SET essay_score = ?, graded_by = ?, graded_at = NOW()
-         WHERE id = ?`,
-        [numericScore, req.user.id, targetAnswerId]
-      );
-    }
+    // Update nilai jawaban esai
+    await db.query(
+      `UPDATE answers 
+       SET essay_score = ?, graded_by = ?, graded_at = NOW()
+       WHERE id = ?`,
+      [numericScore, req.user.id, answerId]
+    );
 
-    const allQuestions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [examId]);
+    // Hitung ulang total nilai untuk sesi ini
+    const sessionId = answer.session_id;
+    const allQuestions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [answer.exam_id]);
     const allAnswers = await db.query('SELECT * FROM answers WHERE session_id = ?', [sessionId]);
 
     const ansMap = {};
@@ -181,7 +128,7 @@ async function gradeEssayAnswer(req, res) {
       }
     }
 
-    const calculatedFinalScore = totalWeight > 0 ? Number(((earnedPoints / totalWeight) * 100).toFixed(2)) : 0;
+    const calculatedFinalScore = totalWeight > 0 ? ((earnedPoints / totalWeight) * 100).toFixed(2) : 0;
     const newStatus = anyUngradedEssay ? 'UNDER_REVIEW' : 'GRADED';
 
     await db.query(
@@ -191,21 +138,16 @@ async function gradeEssayAnswer(req, res) {
       [calculatedFinalScore, newStatus, sessionId]
     );
 
-    const updatePayload = {
-      examId,
+    emitToExam(answer.exam_id, 'session:update', {
       sessionId,
-      userId: studentUserId,
       status: newStatus,
       finalScore: calculatedFinalScore
-    };
-    emitToExam(examId, 'session:update', updatePayload);
-    emitGlobal('session:update', updatePayload);
+    });
 
     return res.json({
       success: true,
       message: 'Nilai esai berhasil disimpan.',
       data: {
-        answerId: targetAnswerId,
         sessionStatus: newStatus,
         finalScore: calculatedFinalScore
       }
@@ -216,6 +158,7 @@ async function gradeEssayAnswer(req, res) {
   }
 }
 
+// 3. Unduh Laporan Rekapitulasi Ujian (Excel / CSV)
 async function exportExamReport(req, res) {
   try {
     const examId = req.params.id;
@@ -237,6 +180,7 @@ async function exportExamReport(req, res) {
       [examId]
     );
 
+    // Buat format CSV dengan UTF-8 BOM agar langsung rapi di Excel
     let csvContent = '\uFEFF';
     csvContent += `Laporan Hasil Ujian: ${exam.title}\n`;
     csvContent += `Durasi: ${exam.duration_minutes} Menit | Waktu Dibuat: ${new Date().toLocaleString('id-ID')}\n\n`;
@@ -259,26 +203,14 @@ async function exportExamReport(req, res) {
   }
 }
 
+// 4. Halaman Nilai Peserta (Nilai Saya)
 async function getMyResults(req, res) {
   try {
     const userId = req.user.id;
 
     const results = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
-              e.id as exam_id, e.title as exam_title, e.duration_minutes,
-              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' AND a.is_correct = 1 THEN q.weight ELSE 0 END), 0)
-               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
-               WHERE q.exam_id = e.id) as pg_score,
-              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'MULTIPLE_CHOICE' THEN q.weight ELSE 0 END), 0)
-               FROM questions q WHERE q.exam_id = e.id) as pg_max,
-              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' AND a.essay_score IS NOT NULL THEN a.essay_score ELSE 0 END), 0)
-               FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
-               WHERE q.exam_id = e.id) as essay_score,
-              (SELECT COALESCE(SUM(CASE WHEN q.question_type = 'ESSAY' THEN q.weight ELSE 0 END), 0)
-               FROM questions q WHERE q.exam_id = e.id) as essay_max,
-              (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id AND q.question_type = 'ESSAY') as essay_count,
-              (SELECT COUNT(*) FROM questions q LEFT JOIN answers a ON a.question_id = q.id AND a.session_id = s.id
-               WHERE q.exam_id = e.id AND q.question_type = 'ESSAY' AND a.essay_score IS NULL) as ungraded_essay_count
+              e.id as exam_id, e.title as exam_title, e.duration_minutes
        FROM exam_sessions s
        JOIN exams e ON s.exam_id = e.id
        WHERE s.user_id = ? AND s.status IN ('SUBMITTED', 'UNDER_REVIEW', 'GRADED')
@@ -296,70 +228,76 @@ async function getMyResults(req, res) {
   }
 }
 
+// 5. Hapus Jawaban Peserta (DELETE /api/sessions/:id/answers)
+// Admin & Penyelenggara dapat menghapus jawaban peserta yang sudah submit
+// dan mereset sesi agar bisa dikerjakan ulang
+async function deleteSessionAnswers(req, res) {
+  try {
+    const sessionId = req.params.id;
+
+    // Cek keberadaan sesi
+    const sessions = await db.query(
+      `SELECT s.*, e.title as exam_title, u.name as student_name
+       FROM exam_sessions s
+       JOIN exams e ON s.exam_id = e.id
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ?`,
+      [sessionId]
+    );
+
+    if (sessions.length === 0) {
+      return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });
+    }
+
+    const session = sessions[0];
+
+    // Hanya bisa hapus jawaban sesi yang sudah dikirim
+    if (!['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(session.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Tidak dapat menghapus jawaban karena status sesi masih '${session.status}'. Hanya sesi yang sudah dikirim (SUBMITTED/UNDER_REVIEW/GRADED) yang bisa dihapus.`
+      });
+    }
+
+    // Hapus semua jawaban peserta untuk sesi ini
+    await db.query('DELETE FROM answers WHERE session_id = ?', [sessionId]);
+
+    // Reset status sesi kembali ke CANCELLED agar peserta tidak bisa langsung masuk kembali
+    // tanpa izin penyelenggara
+    await db.query(
+      `UPDATE exam_sessions 
+       SET status = 'CANCELLED', final_score = NULL, submitted_at = NULL
+       WHERE id = ?`,
+      [sessionId]
+    );
+
+    // Emit realtime update
+    emitToExam(session.exam_id, 'session:update', {
+      sessionId,
+      status: 'CANCELLED',
+      finalScore: null
+    });
+
+    return res.json({
+      success: true,
+      message: `Jawaban peserta "${session.student_name}" pada ujian "${session.exam_title}" berhasil dihapus. Sesi telah dibatalkan.`,
+      data: {
+        sessionId,
+        studentName: session.student_name,
+        examTitle: session.exam_title,
+        newStatus: 'CANCELLED'
+      }
+    });
+  } catch (error) {
+    console.error('Delete session answers error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menghapus jawaban peserta.' });
+  }
+}
+
 module.exports = {
   getSessionScore,
   gradeEssayAnswer,
   exportExamReport,
   getMyResults,
-  deleteSession
+  deleteSessionAnswers
 };
-
-async function deleteSession(req, res) {
-  try {
-    const sessionId = req.params.id;
-
-    const sessions = await db.query(
-      'SELECT id, exam_id, user_id, status FROM exam_sessions WHERE id = ?',
-      [sessionId]
-    );
-
-    if (sessions.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Sesi ujian peserta tidak ditemukan.'
-      });
-    }
-
-    const session = sessions[0];
-
-    const captures = await db.query(
-      'SELECT image_url FROM captures WHERE session_id = ?',
-      [sessionId]
-    );
-
-    await db.query('DELETE FROM exam_sessions WHERE id = ?', [sessionId]);
-
-    const capturesDir = path.join(__dirname, '../../uploads/captures');
-    for (const cap of captures) {
-      if (!cap.image_url) continue;
-      const filePath = path.join(capturesDir, path.basename(cap.image_url));
-      if (fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (fileErr) {
-          console.warn('Gagal menghapus file capture:', filePath, fileErr.message);
-        }
-      }
-    }
-
-    const deletePayload = {
-      examId: session.exam_id,
-      sessionId: Number(sessionId),
-      userId: session.user_id,
-      deleted: true
-    };
-    emitToExam(session.exam_id, 'session:update', deletePayload);
-    emitGlobal('session:update', deletePayload);
-
-    return res.json({
-      success: true,
-      message: 'Jawaban dan sesi ujian peserta berhasil dihapus.'
-    });
-  } catch (error) {
-    console.error('Delete session error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal menghapus jawaban peserta.'
-    });
-  }
-}

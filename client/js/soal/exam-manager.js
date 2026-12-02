@@ -1,60 +1,17 @@
+// Bank Soal & Jadwal Ujian (Shiva - FR-02)
 const ExamManager = {
-  allExams: [],
-  currentFilter: 'ALL',
-  searchQuery: '',
-  showAllExams: false,
   currentExamId: null,
-  currentExamData: null,
-  currentQuestions: [],
-  questionFilter: 'ALL',
-  editingQuestionId: null,
-  editorQuestionType: 'MULTIPLE_CHOICE',
-  editorChoices: [
-    { key: 'A', text: '' },
-    { key: 'B', text: '' },
-    { key: 'C', text: '' },
-    { key: 'D', text: '' }
-  ],
-  editorCorrectAnswer: 'A',
-  importedQuestions: [],
 
-  classifyExam(ex) {
-    const now = new Date();
-    const start = new Date(ex.start_time);
-    const end = new Date(ex.end_time);
-    if (now > end) return 'COMPLETED';
-    if (now >= start) return 'ACTIVE';
-    return 'SCHEDULED';
+  isTeacher() {
+    return typeof App !== 'undefined' && App.currentUser && App.currentUser.role === 'PENYELENGGARA';
   },
 
-  formatShortDate(dateStr) {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) +
-      ', ' +
-      d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  },
-
-  setFilter(filter) {
-    this.currentFilter = filter;
-    document.querySelectorAll('.exam-filter-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-filter') === filter;
-      btn.className = active
-        ? 'exam-filter-btn px-4 py-1.5 rounded-full text-xs font-bold examkita-btn-primary shadow-sm'
-        : 'exam-filter-btn px-4 py-1.5 rounded-full text-xs font-bold bg-white text-[#1967ab] border border-slate-200 hover:bg-slate-50';
+  denyQuestionAccess() {
+    Swal.fire({
+      icon: 'error',
+      title: 'Akses Ditolak',
+      text: 'Akun Admin tidak dapat menambah, mengubah, atau menghapus soal. Silakan gunakan akun Guru (Penyelenggara).'
     });
-    this.renderExamsGrid();
-  },
-
-  setSearch(q) {
-    this.searchQuery = (q || '').trim().toLowerCase();
-    this.renderExamsGrid();
-  },
-
-  toggleShowAll() {
-    this.showAllExams = !this.showAllExams;
-    const btn = document.getElementById('btn-exams-show-all');
-    if (btn) btn.innerText = this.showAllExams ? 'Ringkas' : 'Selengkapnya';
-    this.renderExamsGrid();
   },
 
   async loadExams() {
@@ -62,127 +19,81 @@ const ExamManager = {
     if (!container) return;
 
     container.innerHTML = `
-      <div class="col-span-full bg-white rounded-2xl p-10 text-center text-slate-400">
+      <div class="col-span-full text-center py-12 text-slate-400">
         <i class="fa-solid fa-spinner fa-spin text-2xl mb-2"></i>
-        <p class="text-xs">Memuat daftar ujian...</p>
+        <p>Memuat daftar ujian...</p>
       </div>`;
 
     try {
       const res = await API.get('/api/exams');
-      this.allExams = res.data || [];
-      this.updateExamCounts();
-      this.renderExamsGrid();
-    } catch (err) {
-      container.innerHTML = `<div class="col-span-full bg-white rounded-2xl p-8 text-center text-rose-500 text-sm">${err.message}</div>`;
-    }
-  },
+      const exams = res.data;
 
-  updateExamCounts() {
-    const set = (id, v) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = String(v);
-    };
-    set('count-exams-all', this.allExams.length);
-    set('count-exams-active', this.allExams.filter((e) => this.classifyExam(e) === 'ACTIVE').length);
-    set('count-exams-scheduled', this.allExams.filter((e) => this.classifyExam(e) === 'SCHEDULED').length);
-    set('count-exams-completed', this.allExams.filter((e) => this.classifyExam(e) === 'COMPLETED').length);
-  },
+      if (exams.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full bg-white rounded-xl p-8 text-center border border-dashed border-slate-300">
+            <i class="fa-solid fa-file-circle-plus text-slate-300 text-4xl mb-3"></i>
+            <p class="text-slate-600 font-medium">Belum ada ujian yang dibuat.</p>
+            <p class="text-slate-400 text-sm mb-4">Klik tombol "Buat Ujian Baru" untuk mulai membuat soal.</p>
+            <button onclick="ExamManager.openCreateExamModal()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm">
+              <i class="fa-solid fa-plus mr-1.5"></i> Buat Ujian Pertama
+            </button>
+          </div>`;
+        return;
+      }
 
-  renderExamsGrid() {
-    const container = document.getElementById('exams-list-container');
-    if (!container) return;
-
-    const filtered = this.allExams.filter((ex) => {
-      const cat = this.classifyExam(ex);
-      const matchFilter = this.currentFilter === 'ALL' || cat === this.currentFilter;
-      const matchQuery = !this.searchQuery || (ex.title || '').toLowerCase().includes(this.searchQuery);
-      return matchFilter && matchQuery;
-    });
-
-    if (filtered.length === 0) {
-      container.innerHTML = `
-        <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-dashed border-slate-300">
-          <i class="fa-solid fa-file-circle-plus text-slate-300 text-4xl mb-3"></i>
-          <p class="text-slate-700 font-bold text-sm">Belum ada ujian yang sesuai.</p>
-          <p class="text-slate-400 text-xs mt-1 mb-4">Klik tombol "+ Buat Ujian Baru" untuk membuat jadwal dan soal ujian.</p>
-          <button type="button" onclick="ExamManager.openCreateExamModal()" class="px-5 py-2 examkita-btn-gold rounded-xl text-xs font-bold shadow-sm">
-            <i class="fa-solid fa-plus mr-1.5"></i> Buat Ujian Baru
-          </button>
-        </div>`;
-      return;
-    }
-
-    const displayList = this.showAllExams ? filtered : filtered.slice(0, 6);
-    const btnShowAll = document.getElementById('btn-exams-show-all');
-    if (btnShowAll) {
-      btnShowAll.classList.toggle('hidden', filtered.length <= 6);
-    }
-
-    container.innerHTML = displayList
-      .map((ex) => {
-        const cat = this.classifyExam(ex);
-        let statusBadge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#dff1fc] text-[#1967ab]">Terjadwal</span>';
-        if (cat === 'ACTIVE') {
-          statusBadge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#dff1fc] text-[#1967ab]">Berlangsung</span>';
-        } else if (cat === 'COMPLETED') {
-          statusBadge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#d4f5dd] text-[#15803d]">Selesai</span>';
-        }
-
-        const shuffleBadge = ex.shuffle_questions
-          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#fef3c7] text-[#92400e]">Acak Soal</span>'
-          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">Urutan Tetap</span>';
-
-        return `
-          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2.5">
-                ${statusBadge}
-                ${shuffleBadge}
-              </div>
-              <h3 class="font-extrabold text-slate-900 text-base leading-snug mb-1">${ex.title}</h3>
-              <p class="text-[11px] text-slate-400 mb-3">EX-${String(ex.id).padStart(3, '0')} - ${ex.creator_name || 'Penyelenggara'}</p>
-
-              <div class="bg-[#eef4fa] rounded-xl p-3 text-[11px] text-slate-700 space-y-1 mb-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span>Durasi: <b>${ex.duration_minutes} Menit</b></span>
-                  <span>Soal: <b>${ex.question_count || 0} Soal</b></span>
-                </div>
-                <div>Mulai: <b>${this.formatShortDate(ex.start_time)}</b></div>
-                <div>Selesai: <b>${this.formatShortDate(ex.end_time)}</b></div>
-              </div>
-
-              <p class="text-[11px] text-slate-400 mb-3">
-                ${ex.participant_count || 0} Peserta terdaftar • ${ex.active_count || 0} Aktif
-              </p>
+      container.innerHTML = exams
+        .map(
+          (ex) => `
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <h3 class="font-bold text-slate-800 text-lg leading-tight">${ex.title}</h3>
+              <span class="text-xs px-2.5 py-1 rounded-full font-semibold ${
+                ex.shuffle_questions ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+              }">
+                ${ex.shuffle_questions ? '<i class="fa-solid fa-shuffle mr-1"></i>Acak Soal' : 'Urut'}
+              </span>
             </div>
-
-            <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center gap-1.5">
-              <button type="button" onclick="ExamManager.viewExamDetails(${ex.id})"
-                class="px-3 py-1.5 rounded-lg bg-[#eef4fa] hover:bg-sky-100 text-[#1967ab] font-bold text-xs transition-colors">
-                Kelola Soal
-              </button>
-              <button type="button" onclick="LiveMonitor.openMonitor(${ex.id})"
-                class="px-3 py-1.5 rounded-lg bg-[#eef4fa] hover:bg-sky-100 text-[#1967ab] font-bold text-xs transition-colors">
-                Monitor
-              </button>
-              <button type="button" onclick="GradingManager.openGrading(${ex.id})"
-                class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs transition-colors">
-                Nilai
-              </button>
-              <button type="button" onclick="ExamManager.deleteExam(${ex.id})"
-                class="ml-auto p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors" title="Hapus Ujian">
-                <i class="fa-regular fa-trash-can text-xs"></i>
-              </button>
+            <p class="text-slate-500 text-sm line-clamp-2 mb-4">${ex.description || 'Tidak ada deskripsi.'}</p>
+            
+            <div class="grid grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-lg mb-4">
+              <div><i class="fa-regular fa-clock mr-1 text-slate-400"></i> Durasi: <b>${ex.duration_minutes} Menit</b></div>
+              <div><i class="fa-solid fa-list-check mr-1 text-slate-400"></i> Soal: <b>${ex.question_count} Soal</b></div>
+              <div class="col-span-2"><i class="fa-regular fa-calendar mr-1 text-slate-400"></i> Mulai: ${new Date(ex.start_time).toLocaleString('id-ID')}</div>
+              <div class="col-span-2"><i class="fa-solid fa-flag-checkered mr-1 text-slate-400"></i> Selesai: ${new Date(ex.end_time).toLocaleString('id-ID')}</div>
             </div>
           </div>
-        `;
-      })
-      .join('');
+
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+            <button onclick="ExamManager.viewExamDetails(${ex.id})" class="flex-1 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded-lg text-xs text-center">
+              ${this.isTeacher() ? '<i class="fa-solid fa-pen-to-square mr-1"></i> Kelola Soal' : '<i class="fa-solid fa-eye mr-1"></i> Lihat Soal'}
+            </button>
+            <button onclick="LiveMonitor.openMonitor(${ex.id})" class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-lg text-xs text-center" title="Live Anti-Cheat Monitor">
+              <i class="fa-solid fa-shield-halved mr-1"></i> Monitor
+            </button>
+            <button onclick="GradingManager.openGrading(${ex.id})" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-xs text-center" title="Koreksi Esai & Nilai">
+              <i class="fa-solid fa-award mr-1"></i> Nilai
+            </button>
+            <button onclick="ExamManager.downloadReport(${ex.id})" class="px-2 py-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100" title="Unduh Laporan Excel (CSV)">
+              <i class="fa-solid fa-file-excel text-emerald-600"></i>
+            </button>
+            <button onclick="ExamManager.deleteExam(${ex.id})" class="px-2 py-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50" title="Hapus Ujian">
+              <i class="fa-regular fa-trash-can"></i>
+            </button>
+          </div>
+        </div>
+      `
+        )
+        .join('');
+    } catch (err) {
+      container.innerHTML = `<div class="col-span-full text-center text-red-500 py-6">${err.message}</div>`;
+    }
   },
 
   openCreateExamModal() {
     const now = new Date();
     const inThreeDays = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
     const pad = (n) => String(n).padStart(2, '0');
     const toInputVal = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
@@ -235,7 +146,7 @@ const ExamManager = {
       text: 'Semua soal dan data pengerjaan ujian ini akan ikut terhapus!',
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#e11d48',
+      confirmButtonColor: '#ef4444',
       confirmButtonText: 'Ya, Hapus',
       cancelButtonText: 'Batal'
     });
@@ -251,464 +162,229 @@ const ExamManager = {
     }
   },
 
-  async viewExamDetails(examId, selectQuestionId = null) {
-    this.currentExamId = Number(examId);
+  async viewExamDetails(examId) {
+    this.currentExamId = examId;
     App.showView('view-exam-detail');
 
-    const questionsList = document.getElementById('questions-list-body');
-    if (questionsList) {
-      questionsList.innerHTML = `
-        <div class="text-center py-8 text-slate-400 text-xs">
-          <i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Memuat daftar soal...
-        </div>`;
+    const canManageQuestions = this.isTeacher();
+    const actionsEl = document.getElementById('exam-detail-actions');
+    if (actionsEl) {
+      actionsEl.classList.toggle('hidden', !canManageQuestions);
     }
+
+    const detailContainer = document.getElementById('exam-detail-content');
+    if (!detailContainer) return;
+
+    // Pastikan struktur kontainer bersih dan memiliki elemen #questions-list-body
+    detailContainer.innerHTML = `
+      <div id="questions-list-body">
+        <div class="text-center py-12 text-slate-400">
+          <i class="fa-solid fa-spinner fa-spin text-2xl mb-2"></i>
+          <p class="text-xs">Memuat daftar butir soal...</p>
+        </div>
+      </div>`;
 
     try {
       const res = await API.get(`/api/exams/${examId}`);
       const exam = res.data;
-      this.currentExamData = exam;
-      this.currentQuestions = exam.questions || [];
 
       const titleEl = document.getElementById('detail-exam-title');
       if (titleEl) titleEl.innerText = exam.title;
 
-      const statusBadge = document.getElementById('detail-exam-status-badge');
-      if (statusBadge) {
-        const cat = this.classifyExam(exam);
-        statusBadge.innerText = cat === 'ACTIVE' ? 'Berlangsung' : cat === 'COMPLETED' ? 'Selesai' : 'Terjadwal';
-      }
-
       const metaEl = document.getElementById('detail-exam-meta');
       if (metaEl) {
-        metaEl.innerText = `${this.formatShortDate(exam.start_time)} • ${exam.duration_minutes} Menit • ${this.currentQuestions.length} Soal`;
+        metaEl.innerText = `Durasi: ${exam.duration_minutes} Menit | Total: ${exam.questions ? exam.questions.length : 0} Soal | ${exam.shuffle_questions ? 'Soal Diacak' : 'Urut'}`;
       }
 
-      const toggleShuffle = document.getElementById('toggle-shuffle-questions');
-      if (toggleShuffle) toggleShuffle.checked = !!exam.shuffle_questions;
+      const questionsList = document.getElementById('questions-list-body');
+      if (!questionsList) return;
 
-      const toggleChoiceShuffle = document.getElementById('toggle-shuffle-choices');
-      if (toggleChoiceShuffle) {
-        const storedChoiceShuffle = exam.shuffle_choices !== undefined && exam.shuffle_choices !== null
-          ? !!exam.shuffle_choices
-          : localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
-        toggleChoiceShuffle.checked = storedChoiceShuffle;
-      }
+      const readOnlyBanner = !canManageQuestions
+        ? `<div class="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2.5">
+            <i class="fa-solid fa-lock text-amber-600"></i>
+            <span><b>Mode Lihat Saja (Admin):</b> Akun Admin tidak dapat menambah, mengimpor, atau menghapus soal. Penambahan soal hanya dapat dilakukan oleh akun <b>Guru (Penyelenggara)</b>.</span>
+          </div>`
+        : '';
 
-      this.updateQuestionCounts();
-
-      if (this.currentQuestions.length > 0) {
-        const target = selectQuestionId
-          ? this.currentQuestions.find((q) => Number(q.id) === Number(selectQuestionId))
-          : this.currentQuestions[0];
-        this.loadQuestionIntoEditor(target || this.currentQuestions[0]);
-      } else {
-        this.startNewQuestion();
-      }
-
-      this.renderQuestionsSidebarList();
-    } catch (err) {
-      if (questionsList) {
-        questionsList.innerHTML = `<div class="text-center text-rose-500 py-6 text-xs">${err.message}</div>`;
-      }
-    }
-  },
-
-  async toggleExamShuffle(checked) {
-    if (!this.currentExamId) return;
-    try {
-      await API.put(`/api/exams/${this.currentExamId}`, { shuffle_questions: checked ? 1 : 0 });
-      if (this.currentExamData) this.currentExamData.shuffle_questions = checked ? 1 : 0;
-      Swal.fire({
-        toast: true,
-        position: 'top-end',
-        icon: 'success',
-        title: checked ? 'Acak urutan soal diaktifkan' : 'Acak urutan soal dinonaktifkan',
-        showConfirmButton: false,
-        timer: 1400
-      });
-    } catch (err) {
-      const el = document.getElementById('toggle-shuffle-questions');
-      if (el) el.checked = !checked;
-      Swal.fire({ icon: 'error', title: 'Gagal Mengubah Pengacakan', text: err.message });
-    }
-  },
-
-  async toggleChoiceShuffle(checked) {
-    if (!this.currentExamId) return;
-    localStorage.setItem(`examkita_shuffle_choices_${this.currentExamId}`, checked ? '1' : '0');
-    try {
-      await API.put(`/api/exams/${this.currentExamId}`, { shuffle_choices: checked ? 1 : 0 });
-      if (this.currentExamData) this.currentExamData.shuffle_choices = checked ? 1 : 0;
-      Swal.fire({
-        toast: true,
-        position: 'top-end',
-        icon: 'success',
-        title: checked ? 'Acak pilihan jawaban diaktifkan' : 'Acak pilihan jawaban dinonaktifkan',
-        showConfirmButton: false,
-        timer: 1400
-      });
-    } catch (err) {
-      const el = document.getElementById('toggle-shuffle-choices');
-      if (el) el.checked = !checked;
-      Swal.fire({ icon: 'error', title: 'Gagal Mengubah Pengacakan', text: err.message });
-    }
-  },
-
-  setQuestionFilter(filter) {
-    this.questionFilter = filter;
-    document.querySelectorAll('.q-filter-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-qfilter') === filter;
-      btn.className = active
-        ? 'q-filter-btn py-1.5 px-2 rounded-lg text-xs font-bold examkita-btn-primary'
-        : 'q-filter-btn py-1.5 px-2 rounded-lg text-xs font-bold bg-[#eef4fa] text-[#1967ab] hover:bg-sky-100';
-    });
-    this.renderQuestionsSidebarList();
-  },
-
-  updateQuestionCounts() {
-    const pgCount = this.currentQuestions.filter((q) => q.question_type === 'MULTIPLE_CHOICE').length;
-    const essayCount = this.currentQuestions.filter((q) => q.question_type === 'ESSAY').length;
-    const set = (id, v) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = String(v);
-    };
-    set('q-count-all', this.currentQuestions.length);
-    set('q-count-pg', pgCount);
-    set('q-count-essay', essayCount);
-  },
-
-  renderQuestionsSidebarList() {
-    const container = document.getElementById('questions-list-body');
-    if (!container) return;
-
-    const filtered = this.currentQuestions.filter(
-      (q) => this.questionFilter === 'ALL' || q.question_type === this.questionFilter
-    );
-
-    if (filtered.length === 0) {
-      container.innerHTML = `
-        <div class="text-center py-8 text-slate-400 text-xs">
-          Belum ada soal pada filter ini.
-        </div>`;
-      return;
-    }
-
-    container.innerHTML = filtered
-      .map((q) => {
-        const globalIdx = this.currentQuestions.findIndex((item) => item.id === q.id);
-        const isSelected = Number(this.editingQuestionId) === Number(q.id);
-        const isPG = q.question_type === 'MULTIPLE_CHOICE';
-
-        return `
-          <div onclick="ExamManager.selectQuestion(${q.id})"
-            class="px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
-              isSelected
-                ? 'border-[#1967ab] bg-[#eef5fc] shadow-sm'
-                : 'border-slate-200 bg-white hover:bg-slate-50'
-            }">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-7 h-7 rounded-lg font-bold text-xs flex items-center justify-center shrink-0 ${
-                isSelected ? 'bg-[#1967ab] text-white' : 'bg-[#eef4fa] text-[#1967ab]'
-              }">
-                ${globalIdx + 1}
-              </span>
-              <span class="text-xs text-slate-700 font-medium truncate">${q.question_text}</span>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700">
-                ${isPG ? 'PG' : 'Esai'}
-              </span>
-              <button type="button" onclick="ExamManager.deleteQuestion(${q.id})"
-                class="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors" title="Hapus Soal">
-                <i class="fa-regular fa-trash-can text-xs"></i>
-              </button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-  },
-
-  selectQuestion(qId) {
-    const q = this.currentQuestions.find((item) => Number(item.id) === Number(qId));
-    if (!q) return;
-    this.loadQuestionIntoEditor(q);
-    this.renderQuestionsSidebarList();
-  },
-
-  loadQuestionIntoEditor(q) {
-    this.editingQuestionId = q.id;
-    const idx = this.currentQuestions.findIndex((item) => item.id === q.id);
-
-    document.getElementById('editor-q-heading').innerText = `Editor Soal No.${idx + 1}`;
-    const statusEl = document.getElementById('editor-q-status');
-    if (statusEl) {
-      statusEl.innerText = 'Tersimpan';
-      statusEl.className = 'text-xs font-bold text-emerald-600';
-    }
-
-    document.getElementById('editor-q-text').value = q.question_text || '';
-    document.getElementById('editor-q-weight').value = q.weight || 10;
-
-    const mediaInput = document.getElementById('editor-q-media-file');
-    if (mediaInput) mediaInput.value = '';
-    const mediaPreview = document.getElementById('editor-q-media-preview');
-    if (mediaPreview) {
-      if (q.media_url) {
-        mediaPreview.classList.remove('hidden');
-        mediaPreview.innerHTML = `<a href="${q.media_url}" target="_blank" class="text-xs font-bold text-[#1967ab] hover:underline"><i class="fa-solid fa-paperclip mr-1"></i>Media Terlampir</a>`;
-      } else {
-        mediaPreview.classList.add('hidden');
-        mediaPreview.innerHTML = '';
-      }
-    }
-
-    this.editorChoices = Array.isArray(q.choices) && q.choices.length > 0
-      ? q.choices.map((c) => ({ key: c.key, text: c.text || '' }))
-      : [
-          { key: 'A', text: '' },
-          { key: 'B', text: '' },
-          { key: 'C', text: '' },
-          { key: 'D', text: '' }
-        ];
-    this.editorCorrectAnswer = q.correct_answer || 'A';
-    document.getElementById('editor-essay-key').value = q.question_type === 'ESSAY' ? (q.correct_answer || '') : '';
-
-    this.setEditorQuestionType(q.question_type || 'MULTIPLE_CHOICE');
-
-    const delBtn = document.getElementById('editor-btn-delete');
-    if (delBtn) delBtn.classList.remove('hidden');
-  },
-
-  startNewQuestion() {
-    this.editingQuestionId = null;
-    const nextNum = this.currentQuestions.length + 1;
-
-    document.getElementById('editor-q-heading').innerText = `Editor Soal Baru (#${nextNum})`;
-    const statusEl = document.getElementById('editor-q-status');
-    if (statusEl) {
-      statusEl.innerText = 'Belum disimpan';
-      statusEl.className = 'text-xs font-bold text-amber-600';
-    }
-
-    document.getElementById('editor-q-text').value = '';
-    document.getElementById('editor-q-weight').value = 10;
-    document.getElementById('editor-essay-key').value = '';
-
-    const mediaInput = document.getElementById('editor-q-media-file');
-    if (mediaInput) mediaInput.value = '';
-    const mediaPreview = document.getElementById('editor-q-media-preview');
-    if (mediaPreview) {
-      mediaPreview.classList.add('hidden');
-      mediaPreview.innerHTML = '';
-    }
-
-    this.editorChoices = [
-      { key: 'A', text: '' },
-      { key: 'B', text: '' },
-      { key: 'C', text: '' },
-      { key: 'D', text: '' }
-    ];
-    this.editorCorrectAnswer = 'A';
-    this.setEditorQuestionType('MULTIPLE_CHOICE');
-
-    const delBtn = document.getElementById('editor-btn-delete');
-    if (delBtn) delBtn.classList.add('hidden');
-
-    this.renderQuestionsSidebarList();
-  },
-
-  resetEditor() {
-    if (this.editingQuestionId) {
-      const q = this.currentQuestions.find((item) => Number(item.id) === Number(this.editingQuestionId));
-      if (q) {
-        this.loadQuestionIntoEditor(q);
+      if (!exam.questions || exam.questions.length === 0) {
+        questionsList.innerHTML = `${readOnlyBanner}
+          <div class="text-center py-12 bg-white rounded-xl border border-dashed border-slate-300">
+            <i class="fa-solid fa-circle-question text-slate-300 text-4xl mb-2"></i>
+            <p class="text-slate-500 font-medium">Belum ada soal pada ujian ini.</p>
+            ${
+              canManageQuestions
+                ? `<p class="text-slate-400 text-xs mt-1">Klik tombol "+ Tambah Soal Manual" di atas untuk menambahkan butir soal pertama.</p>
+                   <button onclick="ExamManager.openAddQuestionModal()" class="mt-3 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold">
+                     <i class="fa-solid fa-plus mr-1"></i> Tambah Soal Pertama
+                   </button>`
+                : `<p class="text-slate-400 text-xs mt-1">Hanya akun Guru (Penyelenggara) yang dapat menambahkan butir soal.</p>`
+            }
+          </div>`;
         return;
       }
-    }
-    this.startNewQuestion();
-  },
 
-  setEditorQuestionType(type) {
-    this.editorQuestionType = type === 'ESSAY' ? 'ESSAY' : 'MULTIPLE_CHOICE';
-    const mcSec = document.getElementById('editor-mc-section');
-    const essaySec = document.getElementById('editor-essay-section');
-    const btnEssay = document.getElementById('editor-type-essay-btn');
-    const btnMC = document.getElementById('editor-type-mc-btn');
-
-    if (this.editorQuestionType === 'MULTIPLE_CHOICE') {
-      if (mcSec) mcSec.classList.remove('hidden');
-      if (essaySec) essaySec.classList.add('hidden');
-      if (btnMC) btnMC.className = 'px-5 py-1.5 text-xs font-bold transition-colors examkita-btn-primary';
-      if (btnEssay) btnEssay.className = 'px-5 py-1.5 text-xs font-bold transition-colors bg-white text-[#1967ab]';
-      this.renderEditorChoices();
-    } else {
-      if (mcSec) mcSec.classList.add('hidden');
-      if (essaySec) essaySec.classList.remove('hidden');
-      if (btnEssay) btnEssay.className = 'px-5 py-1.5 text-xs font-bold transition-colors examkita-btn-primary';
-      if (btnMC) btnMC.className = 'px-5 py-1.5 text-xs font-bold transition-colors bg-white text-[#1967ab]';
-    }
-  },
-
-  renderEditorChoices() {
-    const list = document.getElementById('editor-choices-list');
-    if (!list) return;
-
-    list.innerHTML = this.editorChoices
-      .map((c, idx) => {
-        const isCorrect = this.editorCorrectAnswer === c.key;
-        return `
-          <div class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-all ${
-            isCorrect ? 'bg-[#dcfce7] border-[#22c55e]' : 'bg-white border-slate-300'
-          }">
-            <input type="radio" name="editor-correct-choice" value="${c.key}" ${isCorrect ? 'checked' : ''}
-              onchange="ExamManager.setEditorCorrectChoice('${c.key}')" class="w-4 h-4 accent-[#16a34a] cursor-pointer">
-            <span class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-              isCorrect ? 'bg-[#22c55e] text-white' : 'bg-[#eef4fa] text-[#1967ab] border border-sky-200'
-            }">
-              ${c.key}
-            </span>
-            <input type="text" value="${(c.text || '').replace(/"/g, '&quot;')}"
-              oninput="ExamManager.updateEditorChoiceText(${idx}, this.value)"
-              class="flex-1 bg-transparent text-sm font-medium text-slate-800 outline-none"
-              placeholder="Ketik teks pilihan ${c.key}...">
+      questionsList.innerHTML = readOnlyBanner + exam.questions
+        .map(
+          (q, idx) => `
+        <div class="bg-white rounded-xl border border-slate-200 p-5 mb-4 shadow-sm">
+          <div class="flex items-start justify-between gap-3 mb-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold text-xs">Soal #${idx + 1}</span>
+              <span class="px-2 py-0.5 rounded ${q.question_type === 'MULTIPLE_CHOICE' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'} font-semibold text-xs">
+                ${q.question_type === 'MULTIPLE_CHOICE' ? 'Pilihan Ganda' : 'Esai'}
+              </span>
+              <span class="text-xs text-slate-400">Bobot: <b>${q.weight} Poin</b></span>
+            </div>
             ${
-              this.editorChoices.length > 2
-                ? `<button type="button" onclick="ExamManager.removeEditorChoice(${idx})" class="text-slate-400 hover:text-rose-500 text-xs px-1" title="Hapus Pilihan">
-                     <i class="fa-solid fa-xmark"></i>
+              canManageQuestions
+                ? `<button onclick="ExamManager.deleteQuestion(${q.id})" class="text-slate-400 hover:text-red-600 text-xs">
+                     <i class="fa-solid fa-trash-can mr-1"></i> Hapus
                    </button>`
                 : ''
             }
           </div>
-        `;
-      })
-      .join('');
-  },
 
-  setEditorCorrectChoice(key) {
-    this.editorCorrectAnswer = key;
-    this.renderEditorChoices();
-  },
+          <p class="text-slate-800 font-medium mb-3">${q.question_text}</p>
 
-  updateEditorChoiceText(idx, val) {
-    if (this.editorChoices[idx]) {
-      this.editorChoices[idx].text = val;
+          ${
+            q.media_url
+              ? `<div class="mb-3 max-w-sm"><img src="${q.media_url}" class="rounded-lg border border-slate-200 max-h-48 object-cover" alt="Media Soal"></div>`
+              : ''
+          }
+
+          ${
+            q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(q.choices)
+              ? `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+                ${q.choices
+                  .map(
+                    (c) => `
+                  <div class="p-2.5 rounded-lg border text-xs flex items-center gap-2 ${
+                    c.key === q.correct_answer ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold' : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }">
+                    <span class="w-5 h-5 rounded-full flex items-center justify-center font-bold ${
+                      c.key === q.correct_answer ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                    }">${c.key}</span>
+                    <span>${c.text}</span>
+                    ${c.key === q.correct_answer ? '<i class="fa-solid fa-check ml-auto text-emerald-600"></i>' : ''}
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>
+            `
+              : ''
+          }
+
+          ${
+            q.question_type === 'ESSAY'
+              ? `<div class="p-3 bg-slate-50 rounded-lg text-xs text-slate-600 border border-slate-200">
+                  <span class="font-semibold text-slate-700"><i class="fa-regular fa-lightbulb text-amber-500 mr-1"></i> Panduan Kunci Jawaban:</span> ${
+                    q.correct_answer || 'Tidak ada panduan khusus'
+                  }
+                </div>`
+              : ''
+          }
+        </div>
+      `
+        )
+        .join('');
+    } catch (err) {
+      if (detailContainer) {
+        detailContainer.innerHTML = `<div class="text-center text-red-500 py-6">${err.message}</div>`;
+      }
     }
   },
 
-  addEditorChoice() {
-    if (this.editorChoices.length >= 6) return;
-    const nextLetter = String.fromCharCode(65 + this.editorChoices.length);
-    this.editorChoices.push({ key: nextLetter, text: '' });
-    this.renderEditorChoices();
+  openAddQuestionModal() {
+    if (!this.isTeacher()) return this.denyQuestionAccess();
+    document.getElementById('modal-add-question').classList.remove('hidden');
+    this.toggleQuestionTypeFields();
   },
 
-  removeEditorChoice(idx) {
-    if (this.editorChoices.length <= 2) return;
-    this.editorChoices.splice(idx, 1);
-    this.editorChoices = this.editorChoices.map((c, i) => ({
-      key: String.fromCharCode(65 + i),
-      text: c.text
-    }));
-    if (!this.editorChoices.some((c) => c.key === this.editorCorrectAnswer)) {
-      this.editorCorrectAnswer = this.editorChoices[0].key;
-    }
-    this.renderEditorChoices();
+  closeAddQuestionModal() {
+    document.getElementById('modal-add-question').classList.add('hidden');
   },
 
-  navigateEditorQuestion(delta) {
-    if (this.currentQuestions.length === 0) return;
-    if (!this.editingQuestionId) {
-      this.selectQuestion(this.currentQuestions[0].id);
-      return;
-    }
-    const idx = this.currentQuestions.findIndex((q) => Number(q.id) === Number(this.editingQuestionId));
-    const nextIdx = idx + delta;
-    if (nextIdx >= 0 && nextIdx < this.currentQuestions.length) {
-      this.selectQuestion(this.currentQuestions[nextIdx].id);
+  toggleQuestionTypeFields() {
+    const type = document.getElementById('q-type').value;
+    const mcSection = document.getElementById('mc-choices-section');
+    const essaySection = document.getElementById('essay-guidance-section');
+
+    if (type === 'MULTIPLE_CHOICE') {
+      mcSection.classList.remove('hidden');
+      essaySection.classList.add('hidden');
+    } else {
+      mcSection.classList.add('hidden');
+      essaySection.classList.remove('hidden');
     }
   },
 
-  async saveEditorQuestion(e) {
+  async handleAddQuestion(e) {
     e.preventDefault();
-    if (!this.currentExamId) return;
-
-    const question_text = document.getElementById('editor-q-text').value.trim();
-    const weight = parseInt(document.getElementById('editor-q-weight').value, 10) || 10;
-    const question_type = this.editorQuestionType;
-
-    if (!question_text) {
-      Swal.fire({ icon: 'warning', title: 'Teks Soal Kosong', text: 'Silakan isi pertanyaan soal terlebih dahulu.' });
+    if (!this.isTeacher()) return this.denyQuestionAccess();
+    if (!this.currentExamId) {
+      Swal.fire({ icon: 'error', title: 'Error', text: 'ID Ujian tidak ditemukan. Silakan pilih ujian terlebih dahulu.' });
       return;
     }
+
+    const type = document.getElementById('q-type').value;
+    const text = document.getElementById('q-text').value.trim();
+    const weight = parseInt(document.getElementById('q-weight').value, 10) || 10;
 
     let choices = null;
     let correct_answer = null;
 
-    if (question_type === 'MULTIPLE_CHOICE') {
-      choices = this.editorChoices.map((c) => ({ key: c.key, text: (c.text || '').trim() }));
-      correct_answer = this.editorCorrectAnswer || 'A';
+    if (type === 'MULTIPLE_CHOICE') {
+      const choiceA = document.getElementById('choice-a')?.value.trim() || '';
+      const choiceB = document.getElementById('choice-b')?.value.trim() || '';
+      const choiceC = document.getElementById('choice-c')?.value.trim() || '';
+      const choiceD = document.getElementById('choice-d')?.value.trim() || '';
+
+      choices = [
+        { key: 'A', text: choiceA },
+        { key: 'B', text: choiceB },
+        { key: 'C', text: choiceC },
+        { key: 'D', text: choiceD }
+      ];
+      correct_answer = document.getElementById('correct-choice')?.value || 'A';
     } else {
-      correct_answer = document.getElementById('editor-essay-key').value.trim();
+      correct_answer = document.getElementById('essay-key')?.value.trim() || '';
     }
 
     try {
-      let savedQuestionId = this.editingQuestionId;
-
-      if (this.editingQuestionId) {
-        const curQ = this.currentQuestions.find((q) => Number(q.id) === Number(this.editingQuestionId));
-        await API.put(`/api/questions/${this.editingQuestionId}`, {
-          question_text,
-          question_type,
-          weight,
-          choices,
-          correct_answer,
-          order_index: curQ ? curQ.order_index : 0
-        });
-      } else {
-        const res = await API.post(`/api/exams/${this.currentExamId}/questions`, {
-          question_text,
-          question_type,
-          weight,
-          choices,
-          correct_answer,
-          order_index: this.currentQuestions.length + 1
-        });
-        savedQuestionId = res.data.id;
-      }
-
-      const mediaInput = document.getElementById('editor-q-media-file');
-      if (mediaInput && mediaInput.files && mediaInput.files[0] && savedQuestionId) {
-        const formData = new FormData();
-        formData.append('media', mediaInput.files[0]);
-        await API.post(`/api/questions/${savedQuestionId}/media`, formData);
-      }
-
-      Swal.fire({
-        icon: 'success',
-        title: this.editingQuestionId ? 'Soal Diperbarui' : 'Soal Ditambahkan',
-        timer: 1000,
-        showConfirmButton: false
+      const res = await API.post(`/api/exams/${this.currentExamId}/questions`, {
+        question_text: text,
+        question_type: type,
+        weight,
+        choices,
+        correct_answer
       });
 
-      await this.viewExamDetails(this.currentExamId, savedQuestionId);
-    } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Gagal Menyimpan Soal', text: err.message });
-    }
-  },
+      const questionId = res.data.id;
+      const mediaInput = document.getElementById('q-media-file');
+      if (mediaInput && mediaInput.files && mediaInput.files[0]) {
+        const formData = new FormData();
+        formData.append('media', mediaInput.files[0]);
+        await API.post(`/api/questions/${questionId}/media`, formData);
+      }
 
-  deleteCurrentEditorQuestion() {
-    if (this.editingQuestionId) {
-      this.deleteQuestion(this.editingQuestionId);
+      Swal.fire({ icon: 'success', title: 'Soal Berhasil Ditambahkan', timer: 1000, showConfirmButton: false });
+      this.closeAddQuestionModal();
+      document.getElementById('form-add-question').reset();
+      this.viewExamDetails(this.currentExamId);
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: 'Gagal Menambah Soal', text: err.message });
     }
   },
 
   async deleteQuestion(qId) {
+    if (!this.isTeacher()) return this.denyQuestionAccess();
     const confirm = await Swal.fire({
       title: 'Hapus Soal?',
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#e11d48',
+      confirmButtonColor: '#ef4444',
       confirmButtonText: 'Ya, Hapus',
       cancelButtonText: 'Batal'
     });
@@ -717,10 +393,7 @@ const ExamManager = {
       try {
         await API.delete(`/api/questions/${qId}`);
         Swal.fire({ icon: 'success', title: 'Soal Dihapus', timer: 1000, showConfirmButton: false });
-        if (Number(this.editingQuestionId) === Number(qId)) {
-          this.editingQuestionId = null;
-        }
-        await this.viewExamDetails(this.currentExamId);
+        this.viewExamDetails(this.currentExamId);
       } catch (err) {
         Swal.fire({ icon: 'error', title: 'Gagal', text: err.message });
       }
@@ -743,7 +416,10 @@ const ExamManager = {
     }
   },
 
-  downloadTemplateExcel() {
+  // ==========================================
+  // FITUR IMPOR DARI EXCEL & UNDUH TEMPLATE
+  // ==========================================
+  downloadTemplate() {
     if (typeof XLSX === 'undefined') {
       Swal.fire({ icon: 'error', title: 'Library Belum Siap', text: 'Library XLSX sedang dimuat. Silakan coba sebentar lagi.' });
       return;
@@ -786,16 +462,18 @@ const ExamManager = {
     ];
 
     const worksheet = XLSX.utils.json_to_sheet(templateData);
+
+    // Atur lebar kolom agar rapi
     worksheet['!cols'] = [
-      { wch: 6 },
-      { wch: 18 },
-      { wch: 45 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 25 },
-      { wch: 12 }
+      { wch: 6 },  // No
+      { wch: 18 }, // Tipe Soal
+      { wch: 45 }, // Teks Soal
+      { wch: 22 }, // Pilihan A
+      { wch: 22 }, // Pilihan B
+      { wch: 22 }, // Pilihan C
+      { wch: 22 }, // Pilihan D
+      { wch: 25 }, // Kunci
+      { wch: 12 }  // Bobot
     ];
 
     const workbook = XLSX.utils.book_new();
@@ -804,11 +482,12 @@ const ExamManager = {
   },
 
   openImportModal() {
+    if (!this.isTeacher()) return this.denyQuestionAccess();
     this.importedQuestions = [];
-    const input = document.getElementById('import-excel-file');
+    const input = document.getElementById('excel-file-input');
     if (input) input.value = '';
 
-    const preview = document.getElementById('import-preview-container');
+    const preview = document.getElementById('excel-preview-container');
     if (preview) preview.classList.add('hidden');
 
     const btnSave = document.getElementById('btn-save-import');
@@ -821,7 +500,7 @@ const ExamManager = {
     document.getElementById('modal-import-excel').classList.add('hidden');
   },
 
-  handleExcelFileChange(event) {
+  handleFileSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
 
@@ -841,6 +520,7 @@ const ExamManager = {
 
         const parsedQuestions = [];
         rawRows.forEach((row, idx) => {
+          // Cari kolom secara fleksibel (case-insensitive)
           const getVal = (keys) => {
             for (const k of keys) {
               const foundKey = Object.keys(row).find((rk) => rk.toLowerCase().trim() === k.toLowerCase().trim());
@@ -850,7 +530,7 @@ const ExamManager = {
           };
 
           const text = getVal(['Teks Soal', 'Soal', 'Pertanyaan', 'Question']);
-          if (!text) return;
+          if (!text) return; // Lewati baris tanpa teks soal
 
           const rawType = getVal(['Tipe Soal', 'Tipe', 'Type']).toUpperCase();
           const isEssay = rawType.includes('ESAI') || rawType.includes('ESSAY') || rawType.includes('URAIAN');
@@ -895,27 +575,28 @@ const ExamManager = {
 
         this.importedQuestions = parsedQuestions;
 
-        const tbody = document.getElementById('import-preview-body');
+        // Render pratinjau tabel
+        const tbody = document.getElementById('excel-preview-tbody');
         tbody.innerHTML = parsedQuestions
           .map(
             (q, i) => `
           <tr class="border-b border-slate-100 hover:bg-slate-50">
-            <td class="p-2 font-semibold text-slate-500">${i + 1}</td>
-            <td class="p-2">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${q.question_type === 'ESSAY' ? 'bg-purple-100 text-purple-700' : 'bg-sky-100 text-[#1967ab]'}">
-                ${q.question_type === 'ESSAY' ? 'Esai' : 'PG'}
+            <td class="py-2 px-3 font-semibold text-slate-500">${i + 1}</td>
+            <td class="py-2 px-3">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${q.question_type === 'ESSAY' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}">
+                ${q.question_type === 'ESSAY' ? 'Esai' : 'Pilihan Ganda'}
               </span>
             </td>
-            <td class="p-2 text-slate-800 font-medium">${q.question_text}</td>
-            <td class="p-2 font-bold text-emerald-700">${q.correct_answer || '-'}</td>
-            <td class="p-2 font-semibold text-slate-600">${q.weight}</td>
+            <td class="py-2 px-3 text-slate-800 font-medium line-clamp-1">${q.question_text}</td>
+            <td class="py-2 px-3 font-bold text-emerald-700">${q.correct_answer || '-'}</td>
+            <td class="py-2 px-3 font-semibold text-slate-600">${q.weight}</td>
           </tr>
         `
           )
           .join('');
 
-        document.getElementById('import-preview-count').innerText = `${parsedQuestions.length} Soal`;
-        document.getElementById('import-preview-container').classList.remove('hidden');
+        document.getElementById('preview-count-label').innerText = `Pratinjau (${parsedQuestions.length} Butir Soal Terbaca)`;
+        document.getElementById('excel-preview-container').classList.remove('hidden');
         document.getElementById('btn-save-import').disabled = false;
       } catch (err) {
         console.error('Error reading excel:', err);
@@ -926,6 +607,7 @@ const ExamManager = {
   },
 
   async saveImportedQuestions() {
+    if (!this.isTeacher()) return this.denyQuestionAccess();
     if (!this.importedQuestions || this.importedQuestions.length === 0) return;
     const btnSave = document.getElementById('btn-save-import');
 

@@ -1,98 +1,13 @@
-@import url('https://fonts.googleapis.com/css2?family=Inria+Serif:wght@700&family=Inter:wght@300;400;500;600;700;800&family=Lora:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+/* Custom Styles untuk ExamKita (Edulock) */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 body {
-  font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
-  background-color: #edf4fa;
-  color: #0f172a;
-}
-
-.font-serif-display {
-  font-family: 'Inria Serif', 'Lora', serif;
-}
-
-.font-lora {
-  font-family: 'Lora', serif;
-}
-
-.examkita-bg-canvas {
-  background: linear-gradient(180deg, #f5f9fd 0%, #e7f0f8 100%);
-}
-
-.examkita-blue-gradient {
-  background: linear-gradient(135deg, #0c4478 0%, #1967ab 65%, #2475be 100%);
-}
-
-.examkita-sidebar-gradient {
-  background: linear-gradient(180deg, #134c82 0%, #1967ab 100%);
-}
-
-.examkita-btn-primary {
-  background: linear-gradient(90deg, #134e86 0%, #2471b8 100%);
-  color: #ffffff;
-}
-
-.examkita-btn-primary:hover {
-  background: linear-gradient(90deg, #0f4170 0%, #1c5f9e 100%);
-}
-
-.examkita-btn-gold {
-  background-color: #f2d38c;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  background-color: #f8fafc;
   color: #1e293b;
 }
 
-.examkita-btn-gold:hover {
-  background-color: #eab308;
-  color: #0f172a;
-}
-
-.examkita-switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.625rem;
-  cursor: pointer;
-  user-select: none;
-}
-
-.examkita-switch-input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-
-.examkita-switch-track {
-  position: relative;
-  display: inline-block;
-  width: 42px;
-  height: 22px;
-  background-color: #cbd5e1;
-  border-radius: 9999px;
-  transition: background-color 0.2s ease;
-  flex-shrink: 0;
-}
-
-.examkita-switch-thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  background-color: #ffffff;
-  border-radius: 9999px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-  transition: transform 0.2s ease;
-}
-
-.examkita-switch-input:checked + .examkita-switch-track {
-  background-color: #1967ab;
-}
-
-.examkita-switch-input:checked + .examkita-switch-track .examkita-switch-thumb {
-  transform: translateX(20px);
-}
-
+/* Pulsing red dot untuk indikator rekaman webcam */
 .rec-pulse {
   animation: pulse-red 1.5s infinite;
 }
@@ -112,6 +27,7 @@ body {
   }
 }
 
+/* Watermark anti-cheat di background ruang ujian */
 .exam-watermark {
   background-image: repeating-linear-gradient(
     45deg,
@@ -122,6 +38,7 @@ body {
   );
 }
 
+/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -137,6 +54,7 @@ body {
   background: #94a3b8;
 }
 
+/* Proteksi blokir seleksi teks saat ujian */
 .unselectable {
   -webkit-user-select: none;
   -moz-user-select: none;
@@ -144,38 +62,14 @@ body {
   user-select: none;
 }
 
-#room-dynamic-watermark {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: space-evenly;
-  justify-items: center;
-  gap: 2.5rem 1.5rem;
-  padding: 2rem;
-  overflow: hidden;
+/* Proteksi anti-screenshot: sembunyikan konten dari screen capture API */
+#view-exam-room {
+  -webkit-print-color-adjust: exact;
+}
+
+/* Blokir drag & drop gambar soal */
+#view-exam-room img {
+  -webkit-user-drag: none;
   user-select: none;
-  -webkit-user-select: none;
-}
-
-#room-dynamic-watermark span {
-  display: inline-block;
-  transform: rotate(-22deg);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: rgba(15, 23, 42, 0.06);
-}
-
-@media print {
-  #app-sidebar,
-  #main-top-header,
-  .no-print {
-    display: none !important;
-  }
-  body,
-  #app-shell,
-  .examkita-bg-canvas {
-    background: #ffffff !important;
-  }
+  pointer-events: none;
 }
