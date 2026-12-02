@@ -420,20 +420,29 @@ const ExamRoom = {
     }, 15000);
   },
 
-  captureAndSendWebcam() {
-    if (!this.webcamStream || !this.sessionId || this.isSubmitted) return;
-
+  captureWebcamFrameBase64() {
+    if (!this.webcamStream) return null;
     try {
       const videoEl = document.getElementById('room-webcam-preview');
-      if (!videoEl || videoEl.videoWidth === 0) return;
+      if (!videoEl || videoEl.videoWidth === 0 || videoEl.videoHeight === 0) return null;
 
       const canvas = document.createElement('canvas');
       canvas.width = 320;
       canvas.height = 240;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.65);
+    } catch (e) {
+      return null;
+    }
+  },
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+  captureAndSendWebcam() {
+    if (!this.webcamStream || !this.sessionId || this.isSubmitted) return;
+
+    try {
+      const dataUrl = this.captureWebcamFrameBase64();
+      if (!dataUrl) return;
       API.post(`/api/sessions/${this.sessionId}/captures`, {
         imageBase64: dataUrl,
         captureType: 'WEBCAM'
@@ -826,10 +835,13 @@ const ExamRoom = {
       countEl.classList.remove('hidden');
     }
 
+    const imageBase64 = this.captureWebcamFrameBase64();
+
     API.post(`/api/sessions/${this.sessionId}/violations`, {
       type,
       notes,
-      occurredAt: new Date().toISOString()
+      occurredAt: new Date().toISOString(),
+      imageBase64
     }).catch((e) => console.warn('Violation report err:', e));
   },
 
@@ -869,6 +881,9 @@ const ExamRoom = {
         document.exitFullscreen().catch(() => {});
       }
 
+      const roundedFinalScore = Math.round(Number(final_score || 0));
+      const finalPredicate = roundedFinalScore >= 85 ? 'A' : roundedFinalScore >= 75 ? 'B' : roundedFinalScore >= 65 ? 'C' : roundedFinalScore >= 50 ? 'D' : 'E';
+
       await Swal.fire({
         icon: 'success',
         title: 'Ujian Berhasil Dikumpulkan!',
@@ -877,7 +892,7 @@ const ExamRoom = {
             <p class="mb-2">Terima kasih telah mengerjakan ujian dengan jujur.</p>
             ${
               status === 'GRADED'
-                ? `<p class="font-bold text-lg text-emerald-600">Nilai Anda: ${final_score}</p>`
+                ? `<p class="font-bold text-lg text-emerald-600">Nilai Anda: ${roundedFinalScore} (Predikat ${finalPredicate})</p>`
                 : `<p class="text-amber-600 font-semibold">Status: Menunggu Pemeriksaan Soal Esai oleh Pengawas</p>`
             }
           </div>

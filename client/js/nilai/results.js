@@ -12,6 +12,30 @@ const PesertaResults = {
     });
   },
 
+  computePredicate(score, status) {
+    if (status !== 'GRADED' || score === null || score === undefined) return '-';
+    const n = Math.round(Number(score));
+    if (n >= 85) return 'A';
+    if (n >= 75) return 'B';
+    if (n >= 65) return 'C';
+    if (n >= 50) return 'D';
+    return 'E';
+  },
+
+  renderPredicateBadge(pred) {
+    const styleMap = {
+      A: 'bg-emerald-100 text-emerald-700 border-emerald-300',
+      B: 'bg-sky-100 text-[#1967ab] border-sky-300',
+      C: 'bg-amber-100 text-amber-700 border-amber-300',
+      D: 'bg-orange-100 text-orange-700 border-orange-300',
+      E: 'bg-rose-100 text-rose-700 border-rose-300'
+    };
+    if (!styleMap[pred]) {
+      return '<span class="text-slate-400 font-semibold">-</span>';
+    }
+    return `<span class="inline-flex items-center justify-center min-w-[30px] px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${styleMap[pred]}">${pred}</span>`;
+  },
+
   async loadResults() {
     this.bindSocketEvents();
     const tbody = document.getElementById('peserta-results-table-body');
@@ -20,7 +44,7 @@ const PesertaResults = {
 
     tbody.innerHTML = `
       <tr>
-        <td colspan="5" class="text-center py-10 text-slate-400 text-xs">
+        <td colspan="6" class="text-center py-10 text-slate-400 text-xs">
           <i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Memuat riwayat nilai ujian...
         </td>
       </tr>`;
@@ -45,14 +69,18 @@ const PesertaResults = {
 
       tbody.innerHTML = results
         .map((r) => {
-          const pgCell = Number(r.pg_max) > 0 ? `${r.pg_score}/${r.pg_max}` : '-';
+          const pgCell = Number(r.pg_max) > 0
+            ? `${Math.round(Number(r.pg_score || 0))}/${Math.round(Number(r.pg_max))}`
+            : '-';
           let essayCell = '-';
           if (Number(r.essay_count) > 0) {
             essayCell = Number(r.ungraded_essay_count) > 0
               ? '<span class="text-slate-500 font-medium">Dinilai</span>'
-              : `${r.essay_score}/${r.essay_max}`;
+              : `${Math.round(Number(r.essay_score || 0))}/${Math.round(Number(r.essay_max))}`;
           }
           const totalCell = r.final_score !== null && r.final_score !== undefined ? Math.round(Number(r.final_score)) : '-';
+          const predicate = this.computePredicate(r.final_score, r.status);
+          const predicateBadge = this.renderPredicateBadge(predicate);
           const isGraded = r.status === 'GRADED';
           const statusBadge = isGraded
             ? '<span class="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#d4f5dd] text-[#15803d]">Selesai</span>'
@@ -67,13 +95,14 @@ const PesertaResults = {
               <td class="py-4 px-4 text-center font-medium text-slate-700">${pgCell}</td>
               <td class="py-4 px-4 text-center font-medium text-slate-700">${essayCell}</td>
               <td class="py-4 px-4 text-center font-extrabold text-slate-900 text-base">${totalCell}</td>
+              <td class="py-4 px-4 text-center">${predicateBadge}</td>
               <td class="py-4 pl-4 text-right">${statusBadge}</td>
             </tr>
           `;
         })
         .join('');
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-rose-500 py-8 text-xs">${err.message}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center text-rose-500 py-8 text-xs">${err.message}</td></tr>`;
     }
   }
 };

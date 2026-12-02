@@ -275,8 +275,9 @@ const LiveMonitor = {
 
     try {
       const res = await API.get(`/api/sessions/${sessionId}/score`);
-      const { session, answers, violations, captures } = res.data;
+      const { session, answers, violations, captures, totalCaptures } = res.data;
       const summaryRow = this.sessionsData.find((s) => Number(s.session_id) === Number(sessionId));
+      const captureTotalCount = totalCaptures !== undefined ? Number(totalCaptures) : (captures || []).length;
 
       document.getElementById('review-exam-meta').innerText =
         `${session.exam_title} • ${session.started_at ? 'Mulai ' + new Date(session.started_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''}`;
@@ -304,21 +305,22 @@ const LiveMonitor = {
       const capContainer = document.getElementById('review-latest-capture');
       if (capContainer) {
         capContainer.innerHTML = latestCap && latestCap.image_url
-          ? `<img src="${latestCap.image_url}" class="w-full h-full object-cover" alt="Tangkapan Webcam">`
+          ? `<img src="${latestCap.image_url}" onclick="LiveMonitor.previewCapture(this.src, 'Tangkapan Kamera Terbaru')" class="w-full h-full object-cover cursor-zoom-in" alt="Tangkapan Webcam">`
           : '<div class="text-center text-slate-400 p-4"><i class="fa-solid fa-camera text-2xl mb-1 block"></i>Belum ada tangkapan kamera</div>';
       }
 
       const capMeta = document.getElementById('review-capture-meta');
       if (capMeta) {
         const lastViolation = violations && violations[0];
+        const lastLabel = lastViolation ? lastViolation.violation_type : 'Normal';
         capMeta.innerHTML = `
-          <div class="bg-[#eef4fa] rounded-xl p-2.5">
+          <div class="bg-[#eef4fa] rounded-xl p-2.5 min-w-0">
             <span class="text-[10px] text-slate-400 block">Terakhir</span>
-            <span class="text-xs font-bold text-[#1967ab]">${lastViolation ? lastViolation.violation_type : 'Normal'}</span>
+            <span class="text-xs font-bold text-[#1967ab] truncate block" title="${lastLabel}">${lastLabel}</span>
           </div>
           <div class="bg-[#eef4fa] rounded-xl p-2.5">
             <span class="text-[10px] text-slate-400 block">Tangkapan</span>
-            <span class="text-xs font-bold text-[#1967ab]">${(captures || []).length} Foto</span>
+            <span class="text-xs font-bold text-[#1967ab]">${captureTotalCount} Foto</span>
           </div>
           <div class="bg-[#eef4fa] rounded-xl p-2.5">
             <span class="text-[10px] text-slate-400 block">Waktu</span>
@@ -336,15 +338,17 @@ const LiveMonitor = {
             </div>`;
         } else {
           violationsContainer.innerHTML = violations
-            .map((v, idx) => {
-              const thumb = captures && captures[idx] ? captures[idx].image_url : (latestCap ? latestCap.image_url : null);
+            .map((v) => {
+              const thumb = v.image_url || null;
+              const occurredText = new Date(v.occurred_at).toLocaleString('id-ID');
+              const captionText = `${v.violation_type} (${occurredText})`.replace(/'/g, '');
               return `
                 <div class="p-3.5 rounded-xl border border-sky-200 bg-[#eef5fc]/60 flex flex-col sm:flex-row gap-3.5 items-start">
                   <div class="w-full sm:w-40 aspect-video rounded-lg bg-[#0e4980] overflow-hidden shrink-0 flex items-center justify-center text-blue-200 text-[10px]">
-                    ${thumb ? `<img src="${thumb}" class="w-full h-full object-cover" alt="Bukti">` : '<span><i class="fa-solid fa-camera-slash mr-1"></i>Tanpa Foto</span>'}
+                    ${thumb ? `<img src="${thumb}" onclick="LiveMonitor.previewCapture(this.src, '${captionText}')" class="w-full h-full object-cover cursor-zoom-in" alt="Bukti">` : '<span><i class="fa-solid fa-camera-slash mr-1"></i>Tanpa Foto</span>'}
                   </div>
                   <div class="flex-1 min-w-0">
-                    <p class="text-[11px] text-slate-400 font-medium">${new Date(v.occurred_at).toLocaleString('id-ID')}</p>
+                    <p class="text-[11px] text-slate-400 font-medium">${occurredText}</p>
                     <h4 class="font-bold text-slate-900 text-sm mt-0.5">${v.violation_type}</h4>
                     <p class="text-xs text-slate-600 mt-0.5">${v.notes || 'Aktivitas mencurigakan terdeteksi oleh sistem pengawas.'}</p>
                     <div class="flex items-center gap-2 mt-2.5">
@@ -362,6 +366,18 @@ const LiveMonitor = {
         violationsContainer.innerHTML = `<div class="text-center text-rose-500 py-8 text-xs">${err.message}</div>`;
       }
     }
+  },
+
+  previewCapture(imageUrl, caption) {
+    if (!imageUrl) return;
+    Swal.fire({
+      title: caption || 'Bukti Tangkapan Kamera',
+      imageUrl,
+      imageAlt: caption || 'Bukti Tangkapan Kamera',
+      showConfirmButton: false,
+      showCloseButton: true,
+      width: 560
+    });
   },
 
   backToMonitor() {

@@ -18,7 +18,7 @@ const ReportManager = {
 
   computePredicate(score, status) {
     if (status !== 'GRADED' || score === null || score === undefined) return '-';
-    const n = Number(score);
+    const n = Math.round(Number(score));
     if (n >= 85) return 'A';
     if (n >= 75) return 'B';
     if (n >= 65) return 'C';
@@ -90,9 +90,11 @@ const ReportManager = {
 
       tbody.innerHTML = this.currentSessions
         .map((s) => {
-          const pgStr = Number(s.pg_max) > 0 ? `${s.pg_score}/${s.pg_max}` : '-';
+          const pgStr = Number(s.pg_max) > 0
+            ? `${Math.round(Number(s.pg_score || 0))}/${Math.round(Number(s.pg_max))}`
+            : '-';
           const essayStr = Number(s.essay_max) > 0
-            ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${s.essay_score}/${s.essay_max}`)
+            ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`)
             : '-';
           const totalStr = s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-';
           const predikat = this.computePredicate(s.final_score, s.status);
@@ -128,9 +130,9 @@ const ReportManager = {
         'No': idx + 1,
         'Nama Peserta': s.student_name,
         'Email': s.student_email,
-        'PG': Number(s.pg_max) > 0 ? `${s.pg_score}/${s.pg_max}` : '-',
-        'Esai': Number(s.essay_max) > 0 ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${s.essay_score}/${s.essay_max}`) : '-',
-        'Nilai Akhir': s.final_score !== null && s.final_score !== undefined ? Number(s.final_score) : '-',
+        'PG': Number(s.pg_max) > 0 ? `${Math.round(Number(s.pg_score || 0))}/${Math.round(Number(s.pg_max))}` : '-',
+        'Esai': Number(s.essay_max) > 0 ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`) : '-',
+        'Nilai Akhir': s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-',
         'Predikat': this.computePredicate(s.final_score, s.status),
         'Pelanggaran': Number(s.violation_count || 0),
         'Status': s.status
@@ -157,9 +159,11 @@ const ReportManager = {
 
     const rowsHtml = this.currentSessions
       .map((s, idx) => {
-        const pgStr = Number(s.pg_max) > 0 ? `${s.pg_score}/${s.pg_max}` : '-';
+        const pgStr = Number(s.pg_max) > 0
+          ? `${Math.round(Number(s.pg_score || 0))}/${Math.round(Number(s.pg_max))}`
+          : '-';
         const essayStr = Number(s.essay_max) > 0
-          ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${s.essay_score}/${s.essay_max}`)
+          ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`)
           : '-';
         const totalStr = s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-';
         const predikat = this.computePredicate(s.final_score, s.status);

@@ -13,7 +13,9 @@ const App = {
       return;
     }
 
-    if (this.currentUser.role === 'ADMIN' || this.currentUser.role === 'PENYELENGGARA') {
+    if (this.currentUser.role === 'ADMIN') {
+      this.navigateStaff('view-admin-users');
+    } else if (this.currentUser.role === 'PENYELENGGARA') {
       this.navigateStaff('view-penyelenggara-exams');
     } else {
       this.navigatePeserta('view-peserta-home');
@@ -88,16 +90,18 @@ const App = {
         { id: 'view-peserta-rules', label: 'Aturan Ujian', icon: 'fa-shield-halved', action: "App.navigatePeserta('view-peserta-rules')" },
         { id: 'view-peserta-results', label: 'Hasil Ujian', icon: 'fa-square-poll-vertical', action: "App.navigatePeserta('view-peserta-results')" }
       ];
+    } else if (this.currentUser.role === 'ADMIN') {
+      items = [
+        { id: 'view-admin-users', label: 'Kelola Pengguna', icon: 'fa-users-gear', action: "App.navigateStaff('view-admin-users')" },
+        { id: 'view-reports', label: 'Laporan', icon: 'fa-chart-column', action: "App.navigateStaff('view-reports')" }
+      ];
     } else {
-      if (this.currentUser.role === 'ADMIN') {
-        items.push({ id: 'view-admin-users', label: 'Kelola Pengguna', icon: 'fa-users-gear', action: "App.navigateStaff('view-admin-users')" });
-      }
-      items.push(
+      items = [
         { id: 'view-penyelenggara-exams', label: 'Bank Soal', icon: 'fa-book-bookmark', action: "App.navigateStaff('view-penyelenggara-exams')" },
         { id: 'view-live-monitor', label: 'Monitoring', icon: 'fa-display', action: "App.navigateStaff('view-live-monitor')" },
         { id: 'view-grading-manager', label: 'Penilaian', icon: 'fa-award', action: "App.navigateStaff('view-grading-manager')" },
         { id: 'view-reports', label: 'Laporan', icon: 'fa-chart-column', action: "App.navigateStaff('view-reports')" }
-      );
+      ];
     }
 
     if (sidebarMenus) {
@@ -162,16 +166,27 @@ const App = {
   },
 
   navigateStaff(viewId) {
-    this.showView(viewId);
-    if (viewId === 'view-admin-users' && typeof AdminUsers !== 'undefined') {
+    let targetView = viewId;
+    if (this.currentUser && this.currentUser.role === 'ADMIN') {
+      if (!['view-admin-users', 'view-reports'].includes(targetView)) {
+        targetView = 'view-admin-users';
+      }
+    } else if (this.currentUser && this.currentUser.role === 'PENYELENGGARA') {
+      if (targetView === 'view-admin-users') {
+        targetView = 'view-penyelenggara-exams';
+      }
+    }
+
+    this.showView(targetView);
+    if (targetView === 'view-admin-users' && typeof AdminUsers !== 'undefined') {
       AdminUsers.loadUsers();
-    } else if (viewId === 'view-penyelenggara-exams' && typeof ExamManager !== 'undefined') {
+    } else if (targetView === 'view-penyelenggara-exams' && typeof ExamManager !== 'undefined') {
       ExamManager.loadExams();
-    } else if (viewId === 'view-live-monitor' && typeof LiveMonitor !== 'undefined') {
+    } else if (targetView === 'view-live-monitor' && typeof LiveMonitor !== 'undefined') {
       LiveMonitor.initFromSidebar();
-    } else if (viewId === 'view-grading-manager' && typeof GradingManager !== 'undefined') {
+    } else if (targetView === 'view-grading-manager' && typeof GradingManager !== 'undefined') {
       GradingManager.initFromSidebar();
-    } else if (viewId === 'view-reports' && typeof ReportManager !== 'undefined') {
+    } else if (targetView === 'view-reports' && typeof ReportManager !== 'undefined') {
       ReportManager.initFromSidebar();
     }
   },

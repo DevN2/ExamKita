@@ -241,7 +241,7 @@ const GradingManager = {
       : '-';
 
     const isEssay = a.question_type === 'ESSAY';
-    const essayScoreVal = a.essay_score !== null && a.essay_score !== undefined ? a.essay_score : '';
+    const essayScoreVal = a.essay_score !== null && a.essay_score !== undefined ? Math.round(Number(a.essay_score)) : '';
     const inputId = `grade-input-${a.question_id}`;
 
     container.innerHTML = `
@@ -250,7 +250,7 @@ const GradingManager = {
           <h3 class="text-lg font-extrabold text-slate-900">${session.student_name}</h3>
           <p class="text-xs text-slate-500">
             ${session.student_email} • Dikumpulkan ${submittedStr} • Skor Akhir:
-            <b class="text-[#1967ab]" id="display-final-score">${session.final_score !== null ? session.final_score : 'Menunggu Koreksi'}</b>
+            <b class="text-[#1967ab]" id="display-final-score">${session.final_score !== null ? Math.round(Number(session.final_score)) : 'Menunggu Koreksi'}</b>
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -267,15 +267,15 @@ const GradingManager = {
       <div class="mb-4">
         <div class="flex items-center justify-between mb-2">
           <span class="text-xs font-bold text-[#1967ab]">
-            Soal No ${idx + 1} dari ${answers.length} — ${isEssay ? 'Esai' : 'Pilihan Ganda'} — ${a.weight} Poin
+            Soal No ${idx + 1} dari ${answers.length} — ${isEssay ? 'Esai' : 'Pilihan Ganda'} — ${Math.round(Number(a.weight))} Poin
           </span>
           ${
             !isEssay
               ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${a.is_correct ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-                   ${a.is_correct ? `Benar (+${a.weight} Poin)` : 'Salah (0 Poin)'}
+                   ${a.is_correct ? `Benar (+${Math.round(Number(a.weight))} Poin)` : 'Salah (0 Poin)'}
                  </span>`
               : a.essay_score !== null && a.essay_score !== undefined
-              ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Sudah Dinilai (${a.essay_score}/${a.weight})</span>`
+              ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Sudah Dinilai (${Math.round(Number(a.essay_score))}/${Math.round(Number(a.weight))})</span>`
               : '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">Belum Dinilai</span>'
           }
         </div>
@@ -304,11 +304,11 @@ const GradingManager = {
         <div class="flex flex-wrap items-center justify-end gap-3 mb-5">
           <span class="text-sm font-extrabold text-[#1967ab]">NILAI</span>
           <div class="flex items-center border border-[#1967ab] rounded-lg overflow-hidden bg-white">
-            <input type="number" min="0" max="${a.weight}" step="0.5" id="${inputId}"
+            <input type="number" min="0" max="${Math.round(Number(a.weight))}" step="1" id="${inputId}"
               value="${essayScoreVal}"
               class="w-20 px-3 py-1.5 text-center font-bold text-sm outline-none"
               placeholder="0">
-            <span class="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 border-l border-slate-300">/ ${a.weight} Poin</span>
+            <span class="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 border-l border-slate-300">/ ${Math.round(Number(a.weight))} Poin</span>
           </div>
         </div>
       `
@@ -338,13 +338,14 @@ const GradingManager = {
 
   async saveGradeAndNext(answerId, questionId, maxWeight) {
     const input = document.getElementById(`grade-input-${questionId}`);
-    const scoreVal = parseFloat(input ? input.value : '');
+    const rawVal = parseFloat(input ? input.value : '');
+    const scoreVal = isNaN(rawVal) ? NaN : Math.round(rawVal);
 
     if (isNaN(scoreVal) || scoreVal < 0 || scoreVal > maxWeight) {
       Swal.fire({
         icon: 'warning',
         title: 'Nilai Tidak Valid',
-        text: `Masukkan nilai antara 0 sampai ${maxWeight}.`
+        text: `Masukkan nilai bulat antara 0 sampai ${maxWeight}.`
       });
       return;
     }
@@ -356,6 +357,10 @@ const GradingManager = {
         question_id: questionId
       });
 
+      const roundedFinal = res.data.finalScore !== null && res.data.finalScore !== undefined
+        ? Math.round(Number(res.data.finalScore))
+        : res.data.finalScore;
+
       const curAnswers = this.currentSessionPayload.answers || [];
       if (curAnswers[this.currentQuestionIdx]) {
         curAnswers[this.currentQuestionIdx].essay_score = scoreVal;
@@ -363,12 +368,12 @@ const GradingManager = {
           curAnswers[this.currentQuestionIdx].answer_id = res.data.answerId;
         }
       }
-      this.currentSessionPayload.session.final_score = res.data.finalScore;
+      this.currentSessionPayload.session.final_score = roundedFinal;
       this.currentSessionPayload.session.status = res.data.sessionStatus;
 
       const sRow = this.submittableSessions.find((s) => Number(s.session_id) === Number(this.currentSessionId));
       if (sRow) {
-        sRow.final_score = res.data.finalScore;
+        sRow.final_score = roundedFinal;
         sRow.status = res.data.sessionStatus;
       }
       this.renderStudentsList();
@@ -376,7 +381,7 @@ const GradingManager = {
       Swal.fire({
         icon: 'success',
         title: 'Nilai Esai Tersimpan',
-        text: `Status: ${res.data.sessionStatus} | Nilai Total: ${res.data.finalScore}`,
+        text: `Status: ${res.data.sessionStatus} | Nilai Total: ${roundedFinal}`,
         timer: 1200,
         showConfirmButton: false
       });
