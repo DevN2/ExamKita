@@ -27,6 +27,7 @@ async function query(sql, params = []) {
 
 let shuffleChoicesEnsured = false;
 let plainPasswordEnsured = false;
+let violationImageEnsured = false;
 
 async function ensureShuffleChoicesColumn() {
   if (shuffleChoicesEnsured) return;
@@ -54,6 +55,19 @@ async function ensurePlainPasswordColumn() {
   }
 }
 
+async function ensureViolationImageColumn() {
+  if (violationImageEnsured) return;
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM violations LIKE 'image_url'");
+    if (cols.length === 0) {
+      await pool.query('ALTER TABLE violations ADD COLUMN image_url VARCHAR(255) NULL AFTER notes');
+    }
+    violationImageEnsured = true;
+  } catch (err) {
+    console.warn('Peringatan pemeriksaan kolom violations.image_url:', err.message);
+  }
+}
+
 async function testConnection() {
   try {
     const connection = await pool.getConnection();
@@ -61,6 +75,7 @@ async function testConnection() {
     connection.release();
     await ensureShuffleChoicesColumn();
     await ensurePlainPasswordColumn();
+    await ensureViolationImageColumn();
     return true;
   } catch (err) {
     console.error('❌ Gagal terhubung ke MySQL:', err.message);
@@ -74,5 +89,6 @@ module.exports = {
   query,
   testConnection,
   ensureShuffleChoicesColumn,
-  ensurePlainPasswordColumn
+  ensurePlainPasswordColumn,
+  ensureViolationImageColumn
 };

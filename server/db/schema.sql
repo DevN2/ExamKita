@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS `violations` (
   `violation_type` VARCHAR(50) NOT NULL,
   `occurred_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `notes` TEXT NULL,
+  `image_url` VARCHAR(255) NULL,
   FOREIGN KEY (`session_id`) REFERENCES `exam_sessions`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

@@ -288,7 +288,7 @@ async function autoSubmitSession(sessionId) {
   }
 
   const finalStatus = hasEssay ? 'UNDER_REVIEW' : 'GRADED';
-  const finalCalculatedScore = totalWeight > 0 ? Number(((earnedScore / totalWeight) * 100).toFixed(2)) : 0;
+  const finalCalculatedScore = totalWeight > 0 ? Math.round((earnedScore / totalWeight) * 100) : 0;
 
   await db.query(
     `UPDATE exam_sessions 

@@ -6,14 +6,14 @@ const requireRole = require('../../middleware/role');
 
 router.use(authenticateToken);
 
-router.get('/sessions/:id/score', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.getSessionScore);
+router.get('/sessions/:id/score', requireRole(['PENYELENGGARA']), nilaiController.getSessionScore);
 
-router.delete('/sessions/:id', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.deleteSession);
+router.delete('/sessions/:id', requireRole(['PENYELENGGARA']), nilaiController.deleteSession);
 
-router.put('/answers/:id/grade', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.gradeEssayAnswer);
+router.put('/answers/:id/grade', requireRole(['PENYELENGGARA']), nilaiController.gradeEssayAnswer);
 
 router.get('/exams/:id/report', requireRole(['ADMIN', 'PENYELENGGARA']), nilaiController.exportExamReport);
 
-router.get('/my-results', requireRole(['PESERTA', 'ADMIN']), nilaiController.getMyResults);
+router.get('/my-results', requireRole(['PESERTA']), nilaiController.getMyResults);
 
 module.exports = router;

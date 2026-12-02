@@ -3,10 +3,30 @@ const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
 
+function writeCaptureImage(sessionId, prefix, imageBase64) {
+  const base64Data = String(imageBase64 || '').replace(/^data:image\/\w+;base64,/, '');
+  if (!base64Data) return null;
+  const buffer = Buffer.from(base64Data, 'base64');
+  if (buffer.length === 0) return null;
+
+  const uniqueSuffix = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  const fileName = `${prefix}-${sessionId}-${uniqueSuffix}.jpg`;
+  const uploadsDir = path.join(__dirname, '../../uploads/captures');
+
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+
+  const filePath = path.join(uploadsDir, fileName);
+  fs.writeFileSync(filePath, buffer);
+  return `/uploads/captures/${fileName}`;
+}
+
 async function reportViolation(req, res) {
   try {
+    await db.ensureViolationImageColumn();
     const sessionId = req.params.id;
-    const { type, notes, occurredAt } = req.body;
+    const { type, notes, occurredAt, imageBase64 } = req.body;
 
     if (!type) {
       return res.status(400).json({ success: false, message: 'Tipe pelanggaran wajib disertakan.' });
@@ -26,11 +46,19 @@ async function reportViolation(req, res) {
 
     const session = sessions[0];
     const timestamp = occurredAt ? new Date(occurredAt) : new Date();
+    let imageUrl = null;
+    if (imageBase64) {
+      try {
+        imageUrl = writeCaptureImage(sessionId, 'violation', imageBase64);
+      } catch (imgErr) {
+        console.warn('Violation image save warning:', imgErr.message);
+      }
+    }
 
     const result = await db.query(
-      `INSERT INTO violations (session_id, violation_type, occurred_at, notes)
-       VALUES (?, ?, ?, ?)`,
-      [sessionId, type, timestamp, notes || null]
+      `INSERT INTO violations (session_id, violation_type, occurred_at, notes, image_url)
+       VALUES (?, ?, ?, ?, ?)`,
+      [sessionId, type, timestamp, notes || null, imageUrl]
     );
 
     const countRows = await db.query(
@@ -47,6 +75,7 @@ async function reportViolation(req, res) {
       studentName: session.student_name,
       type,
       notes: notes || '',
+      imageUrl,
       occurredAt: timestamp,
       sessionViolationCount
     };
@@ -79,20 +108,10 @@ async function saveCapture(req, res) {
     }
     const examId = sessions[0].exam_id;
 
-    const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
-    const buffer = Buffer.from(base64Data, 'base64');
-
-    const fileName = `capture-${sessionId}-${Date.now()}.jpg`;
-    const uploadsDir = path.join(__dirname, '../../uploads/captures');
-
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
+    const imageUrl = writeCaptureImage(sessionId, 'capture', imageBase64);
+    if (!imageUrl) {
+      return res.status(400).json({ success: false, message: 'Data gambar tidak valid.' });
     }
-
-    const filePath = path.join(uploadsDir, fileName);
-    fs.writeFileSync(filePath, buffer);
-
-    const imageUrl = `/uploads/captures/${fileName}`;
     const type = captureType || 'WEBCAM';
 
     await db.query(

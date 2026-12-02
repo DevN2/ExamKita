@@ -4,10 +4,11 @@ const soalController = require('./soal.controller');
 const authenticateToken = require('../../middleware/auth');
 const requireRole = require('../../middleware/role');
 
-const guardPenyelenggara = [authenticateToken, requireRole(['ADMIN', 'PENYELENGGARA'])];
+const guardPenyelenggara = [authenticateToken, requireRole(['PENYELENGGARA'])];
+const guardReportRead = [authenticateToken, requireRole(['ADMIN', 'PENYELENGGARA'])];
 
 router.post('/exams', guardPenyelenggara, soalController.createExam);
-router.get('/exams', guardPenyelenggara, soalController.getExams);
+router.get('/exams', guardReportRead, soalController.getExams);
 router.get('/exams/:id', guardPenyelenggara, soalController.getExamById);
 router.put('/exams/:id', guardPenyelenggara, soalController.updateExam);
 router.delete('/exams/:id', guardPenyelenggara, soalController.deleteExam);

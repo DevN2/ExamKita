@@ -5,6 +5,7 @@ const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
 
 async function getSessionScore(req, res) {
   try {
+    await db.ensureViolationImageColumn();
     const sessionId = req.params.id;
 
     const sessions = await db.query(
@@ -34,10 +35,19 @@ async function getSessionScore(req, res) {
     );
 
     const violations = await db.query(
-      `SELECT id, violation_type, occurred_at, notes
-       FROM violations
-       WHERE session_id = ?
-       ORDER BY occurred_at DESC`,
+      `SELECT v.id, v.violation_type, v.occurred_at, v.notes,
+              COALESCE(
+                v.image_url,
+                (SELECT c.image_url
+                 FROM captures c
+                 WHERE c.session_id = v.session_id
+                   AND ABS(TIMESTAMPDIFF(SECOND, c.captured_at, v.occurred_at)) <= 20
+                 ORDER BY ABS(TIMESTAMPDIFF(SECOND, c.captured_at, v.occurred_at)) ASC, c.id DESC
+                 LIMIT 1)
+              ) as image_url
+       FROM violations v
+       WHERE v.session_id = ?
+       ORDER BY v.occurred_at DESC, v.id DESC`,
       [sessionId]
     );
 
@@ -45,10 +55,16 @@ async function getSessionScore(req, res) {
       `SELECT id, capture_type, image_url, captured_at
        FROM captures
        WHERE session_id = ?
-       ORDER BY captured_at DESC
+       ORDER BY captured_at DESC, id DESC
        LIMIT 20`,
       [sessionId]
     );
+
+    const captureCountRows = await db.query(
+      'SELECT COUNT(*) as total FROM captures WHERE session_id = ?',
+      [sessionId]
+    );
+    const totalCaptures = captureCountRows[0] ? Number(captureCountRows[0].total) : captures.length;
 
     return res.json({
       success: true,
@@ -56,7 +72,8 @@ async function getSessionScore(req, res) {
         session,
         answers,
         violations,
-        captures
+        captures,
+        totalCaptures
       }
     });
   } catch (error) {
@@ -70,9 +87,10 @@ async function gradeEssayAnswer(req, res) {
     const answerId = req.params.id;
     const { essay_score, session_id, question_id } = req.body;
 
-    const numericScore = parseFloat(essay_score);
+    const parsedScore = parseFloat(essay_score);
+    const numericScore = isNaN(parsedScore) ? NaN : Math.round(parsedScore);
     if (isNaN(numericScore) || numericScore < 0) {
-      return res.status(400).json({ success: false, message: 'Nilai esai harus berupa angka valid >= 0.' });
+      return res.status(400).json({ success: false, message: 'Nilai esai harus berupa angka bulat valid >= 0.' });
     }
 
     let answers = [];
@@ -181,7 +199,7 @@ async function gradeEssayAnswer(req, res) {
       }
     }
 
-    const calculatedFinalScore = totalWeight > 0 ? Number(((earnedPoints / totalWeight) * 100).toFixed(2)) : 0;
+    const calculatedFinalScore = totalWeight > 0 ? Math.round((earnedPoints / totalWeight) * 100) : 0;
     const newStatus = anyUngradedEssay ? 'UNDER_REVIEW' : 'GRADED';
 
     await db.query(
@@ -245,7 +263,7 @@ async function exportExamReport(req, res) {
     results.forEach((row, index) => {
       const started = row.started_at ? new Date(row.started_at).toLocaleString('id-ID') : '-';
       const submitted = row.submitted_at ? new Date(row.submitted_at).toLocaleString('id-ID') : '-';
-      const score = row.final_score !== null ? row.final_score : (row.status === 'UNDER_REVIEW' ? 'Perlu Koreksi Esai' : '-');
+      const score = row.final_score !== null ? Math.round(Number(row.final_score)) : (row.status === 'UNDER_REVIEW' ? 'Perlu Koreksi Esai' : '-');
 
       csvContent += `${index + 1},"${row.student_name}","${row.student_email}","${row.status}","${started}","${submitted}",${row.total_violations},"${score}"\n`;
     });
@@ -322,17 +340,29 @@ async function deleteSession(req, res) {
 
     const session = sessions[0];
 
+    await db.ensureViolationImageColumn();
+
     const captures = await db.query(
       'SELECT image_url FROM captures WHERE session_id = ?',
+      [sessionId]
+    );
+
+    const violationCaptures = await db.query(
+      'SELECT image_url FROM violations WHERE session_id = ? AND image_url IS NOT NULL',
       [sessionId]
     );
 
     await db.query('DELETE FROM exam_sessions WHERE id = ?', [sessionId]);
 
     const capturesDir = path.join(__dirname, '../../uploads/captures');
-    for (const cap of captures) {
-      if (!cap.image_url) continue;
-      const filePath = path.join(capturesDir, path.basename(cap.image_url));
+    const fileNamesToDelete = new Set();
+    for (const cap of [...captures, ...violationCaptures]) {
+      if (cap.image_url) {
+        fileNamesToDelete.add(path.basename(cap.image_url));
+      }
+    }
+    for (const fileName of fileNamesToDelete) {
+      const filePath = path.join(capturesDir, fileName);
       if (fs.existsSync(filePath)) {
         try {
           fs.unlinkSync(filePath);
