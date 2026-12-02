@@ -10,6 +10,7 @@ router.use(requireRole(['ADMIN']));
 router.get('/', usersController.getAllUsers);
 router.post('/', usersController.createUser);
 router.put('/:id/role', usersController.updateUserRole);
+router.put('/:id/password', usersController.updateUserPassword);
 router.delete('/:id', usersController.deleteUser);
 
 module.exports = router;

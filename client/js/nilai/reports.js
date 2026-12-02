@@ -2,6 +2,19 @@ const ReportManager = {
   currentExamId: null,
   currentExam: null,
   currentSessions: [],
+  socketBound: false,
+
+  bindSocketEvents() {
+    if (this.socketBound || typeof App === 'undefined' || !App.socket) return;
+    this.socketBound = true;
+    const refreshIfActive = () => {
+      if (App.currentView === 'view-reports' && this.currentExamId) {
+        this.loadReport(this.currentExamId);
+      }
+    };
+    App.socket.on('session:update', refreshIfActive);
+    App.socket.on('violation:new', refreshIfActive);
+  },
 
   computePredicate(score, status) {
     if (status !== 'GRADED' || score === null || score === undefined) return '-';
@@ -14,6 +27,7 @@ const ReportManager = {
   },
 
   async initFromSidebar() {
+    this.bindSocketEvents();
     const selectEl = document.getElementById('report-exam-select');
     try {
       const res = await API.get('/api/exams');
@@ -42,7 +56,11 @@ const ReportManager = {
 
   async loadReport(examId) {
     if (!examId) return;
+    this.bindSocketEvents();
     this.currentExamId = Number(examId);
+    if (typeof App !== 'undefined' && App.socket) {
+      App.socket.emit('join:exam', { examId: this.currentExamId });
+    }
 
     const tbody = document.getElementById('report-table-body');
     if (tbody) {

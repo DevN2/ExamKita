@@ -45,6 +45,54 @@ body {
   color: #0f172a;
 }
 
+.examkita-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.examkita-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.examkita-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 22px;
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.examkita-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background-color: #ffffff;
+  border-radius: 9999px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.2s ease;
+}
+
+.examkita-switch-input:checked + .examkita-switch-track {
+  background-color: #1967ab;
+}
+
+.examkita-switch-input:checked + .examkita-switch-track .examkita-switch-thumb {
+  transform: translateX(20px);
+}
+
 .rec-pulse {
   animation: pulse-red 1.5s infinite;
 }

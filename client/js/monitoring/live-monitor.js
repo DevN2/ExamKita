@@ -1,5 +1,6 @@
 const LiveMonitor = {
   currentExamId: null,
+  currentReviewSessionId: null,
   currentExamData: null,
   sessionsData: [],
   violationsData: [],
@@ -57,6 +58,14 @@ const LiveMonitor = {
     if (App.socket) {
       App.socket.emit('join:exam', { examId: this.currentExamId });
 
+      App.socket.off('connect', this._onSocketConnect);
+      this._onSocketConnect = () => {
+        if (this.currentExamId) {
+          App.socket.emit('join:exam', { examId: this.currentExamId });
+        }
+      };
+      App.socket.on('connect', this._onSocketConnect);
+
       App.socket.off('violation:new');
       App.socket.on('violation:new', (data) => {
         this.handleIncomingViolation(data);
@@ -65,11 +74,17 @@ const LiveMonitor = {
       App.socket.off('session:update');
       App.socket.on('session:update', () => {
         this.fetchMonitoringData(false);
+        if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
+          this.openStudentReview(this.currentReviewSessionId, true);
+        }
       });
 
       App.socket.off('capture:new');
       App.socket.on('capture:new', () => {
         this.fetchMonitoringData(false);
+        if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
+          this.openStudentReview(this.currentReviewSessionId, true);
+        }
       });
     }
 
@@ -79,8 +94,10 @@ const LiveMonitor = {
     this.pollTimer = setInterval(() => {
       if (App.currentView === 'view-live-monitor') {
         this.fetchMonitoringData(false);
+      } else if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId) {
+        this.openStudentReview(this.currentReviewSessionId, true);
       }
-    }, 10000);
+    }, 8000);
   },
 
   async fetchMonitoringData(showLoading = false) {
@@ -248,10 +265,11 @@ const LiveMonitor = {
       .join('');
   },
 
-  async openStudentReview(sessionId) {
-    App.showView('view-monitor-student');
+  async openStudentReview(sessionId, silent = false) {
+    this.currentReviewSessionId = Number(sessionId);
+    if (!silent) App.showView('view-monitor-student');
     const violationsContainer = document.getElementById('review-violations-list');
-    if (violationsContainer) {
+    if (violationsContainer && !silent) {
       violationsContainer.innerHTML = '<div class="text-center py-8 text-slate-400 text-xs"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Memuat detail peserta...</div>';
     }
 
@@ -347,6 +365,7 @@ const LiveMonitor = {
   },
 
   backToMonitor() {
+    this.currentReviewSessionId = null;
     App.showView('view-live-monitor');
     this.fetchMonitoringData(false);
   },
@@ -385,6 +404,35 @@ const LiveMonitor = {
   },
 
   handleIncomingViolation(data) {
+    if (data && data.examId && Number(data.examId) !== Number(this.currentExamId)) {
+      return;
+    }
+
+    if (data && data.sessionId) {
+      const targetRow = this.sessionsData.find((s) => Number(s.session_id) === Number(data.sessionId));
+      if (targetRow) {
+        targetRow.violation_count = data.sessionViolationCount !== undefined
+          ? Number(data.sessionViolationCount)
+          : Number(targetRow.violation_count || 0) + 1;
+      }
+      this.violationsData.unshift({
+        id: data.id || Date.now(),
+        session_id: data.sessionId,
+        violation_type: data.type,
+        occurred_at: data.occurredAt || new Date().toISOString(),
+        notes: data.notes || '',
+        student_name: data.studentName || 'Peserta'
+      });
+      const statEl = document.getElementById('stat-violations-count');
+      if (statEl) {
+        const nextTotal = this.sessionsData.reduce((sum, s) => sum + Number(s.violation_count || 0), 0);
+        statEl.innerText = String(nextTotal);
+      }
+      this.updateFilterCounts();
+      this.renderParticipantTable();
+      this.renderViolationsLog();
+    }
+
     const toast = Swal.mixin({
       toast: true,
       position: 'top-end',
@@ -400,6 +448,9 @@ const LiveMonitor = {
     });
 
     this.fetchMonitoringData(false);
+    if (App.currentView === 'view-monitor-student' && this.currentReviewSessionId && Number(this.currentReviewSessionId) === Number(data.sessionId)) {
+      this.openStudentReview(this.currentReviewSessionId, true);
+    }
   }
 };
 

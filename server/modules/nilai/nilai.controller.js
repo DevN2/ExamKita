@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const db = require('../../db/db');
-const { emitToExam } = require('../../sockets/monitoring');
+const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
 
 async function getSessionScore(req, res) {
   try {
@@ -68,43 +68,91 @@ async function getSessionScore(req, res) {
 async function gradeEssayAnswer(req, res) {
   try {
     const answerId = req.params.id;
-    const { essay_score } = req.body;
+    const { essay_score, session_id, question_id } = req.body;
 
     const numericScore = parseFloat(essay_score);
     if (isNaN(numericScore) || numericScore < 0) {
       return res.status(400).json({ success: false, message: 'Nilai esai harus berupa angka valid >= 0.' });
     }
 
-    const answers = await db.query(
-      `SELECT a.*, q.weight, q.exam_id, s.id as session_id
-       FROM answers a
-       JOIN questions q ON a.question_id = q.id
-       JOIN exam_sessions s ON a.session_id = s.id
-       WHERE a.id = ?`,
-      [answerId]
-    );
+    let answers = [];
+    if (answerId && answerId !== '0' && answerId !== 'null') {
+      answers = await db.query(
+        `SELECT a.*, q.weight, q.exam_id, s.id as session_id, s.user_id
+         FROM answers a
+         JOIN questions q ON a.question_id = q.id
+         JOIN exam_sessions s ON a.session_id = s.id
+         WHERE a.id = ?`,
+        [answerId]
+      );
+    }
 
-    if (answers.length === 0) {
+    let targetAnswerId = answers.length > 0 ? answers[0].id : null;
+    let sessionId;
+    let examId;
+    let studentUserId;
+    let questionWeight;
+
+    if (answers.length > 0) {
+      sessionId = answers[0].session_id;
+      examId = answers[0].exam_id;
+      studentUserId = answers[0].user_id;
+      questionWeight = answers[0].weight;
+    } else if (session_id && question_id) {
+      const meta = await db.query(
+        `SELECT s.id as session_id, s.exam_id, s.user_id, q.weight
+         FROM exam_sessions s
+         JOIN questions q ON q.id = ? AND q.exam_id = s.exam_id
+         WHERE s.id = ?`,
+        [question_id, session_id]
+      );
+      if (meta.length === 0) {
+        return res.status(404).json({ success: false, message: 'Sesi atau soal tidak ditemukan.' });
+      }
+      sessionId = meta[0].session_id;
+      examId = meta[0].exam_id;
+      studentUserId = meta[0].user_id;
+      questionWeight = meta[0].weight;
+
+      if (numericScore > questionWeight) {
+        return res.status(400).json({
+          success: false,
+          message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${questionWeight}).`
+        });
+      }
+
+      await db.query(
+        `INSERT INTO answers (session_id, question_id, student_answer, essay_score, graded_by, graded_at)
+         VALUES (?, ?, '', ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE essay_score = VALUES(essay_score), graded_by = VALUES(graded_by), graded_at = NOW()`,
+        [sessionId, question_id, numericScore, req.user.id]
+      );
+      const inserted = await db.query(
+        'SELECT id FROM answers WHERE session_id = ? AND question_id = ? LIMIT 1',
+        [sessionId, question_id]
+      );
+      targetAnswerId = inserted[0] ? inserted[0].id : null;
+    } else {
       return res.status(404).json({ success: false, message: 'Jawaban tidak ditemukan.' });
     }
 
-    const answer = answers[0];
-    if (numericScore > answer.weight) {
+    if (numericScore > questionWeight) {
       return res.status(400).json({
         success: false,
-        message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${answer.weight}).`
+        message: `Nilai esai (${numericScore}) tidak boleh melebihi bobot soal (${questionWeight}).`
       });
     }
 
-    await db.query(
-      `UPDATE answers 
-       SET essay_score = ?, graded_by = ?, graded_at = NOW()
-       WHERE id = ?`,
-      [numericScore, req.user.id, answerId]
-    );
+    if (answers.length > 0) {
+      await db.query(
+        `UPDATE answers 
+         SET essay_score = ?, graded_by = ?, graded_at = NOW()
+         WHERE id = ?`,
+        [numericScore, req.user.id, targetAnswerId]
+      );
+    }
 
-    const sessionId = answer.session_id;
-    const allQuestions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [answer.exam_id]);
+    const allQuestions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [examId]);
     const allAnswers = await db.query('SELECT * FROM answers WHERE session_id = ?', [sessionId]);
 
     const ansMap = {};
@@ -133,7 +181,7 @@ async function gradeEssayAnswer(req, res) {
       }
     }
 
-    const calculatedFinalScore = totalWeight > 0 ? ((earnedPoints / totalWeight) * 100).toFixed(2) : 0;
+    const calculatedFinalScore = totalWeight > 0 ? Number(((earnedPoints / totalWeight) * 100).toFixed(2)) : 0;
     const newStatus = anyUngradedEssay ? 'UNDER_REVIEW' : 'GRADED';
 
     await db.query(
@@ -143,16 +191,21 @@ async function gradeEssayAnswer(req, res) {
       [calculatedFinalScore, newStatus, sessionId]
     );
 
-    emitToExam(answer.exam_id, 'session:update', {
+    const updatePayload = {
+      examId,
       sessionId,
+      userId: studentUserId,
       status: newStatus,
       finalScore: calculatedFinalScore
-    });
+    };
+    emitToExam(examId, 'session:update', updatePayload);
+    emitGlobal('session:update', updatePayload);
 
     return res.json({
       success: true,
       message: 'Nilai esai berhasil disimpan.',
       data: {
+        answerId: targetAnswerId,
         sessionStatus: newStatus,
         finalScore: calculatedFinalScore
       }
@@ -289,10 +342,14 @@ async function deleteSession(req, res) {
       }
     }
 
-    emitToExam(session.exam_id, 'session:update', {
+    const deletePayload = {
+      examId: session.exam_id,
       sessionId: Number(sessionId),
+      userId: session.user_id,
       deleted: true
-    });
+    };
+    emitToExam(session.exam_id, 'session:update', deletePayload);
+    emitGlobal('session:update', deletePayload);
 
     return res.json({
       success: true,

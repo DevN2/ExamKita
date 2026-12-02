@@ -35,8 +35,15 @@ function emitToExam(examId, eventName, data) {
   }
 }
 
+function emitGlobal(eventName, data) {
+  if (ioInstance) {
+    ioInstance.emit(eventName, data);
+  }
+}
+
 module.exports = {
   initSocket,
   getIO,
-  emitToExam
+  emitToExam,
+  emitGlobal
 };

@@ -288,7 +288,10 @@ const ExamManager = {
 
       const toggleChoiceShuffle = document.getElementById('toggle-shuffle-choices');
       if (toggleChoiceShuffle) {
-        toggleChoiceShuffle.checked = localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
+        const storedChoiceShuffle = exam.shuffle_choices !== undefined && exam.shuffle_choices !== null
+          ? !!exam.shuffle_choices
+          : localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
+        toggleChoiceShuffle.checked = storedChoiceShuffle;
       }
 
       this.updateQuestionCounts();
@@ -315,14 +318,40 @@ const ExamManager = {
     try {
       await API.put(`/api/exams/${this.currentExamId}`, { shuffle_questions: checked ? 1 : 0 });
       if (this.currentExamData) this.currentExamData.shuffle_questions = checked ? 1 : 0;
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: checked ? 'Acak urutan soal diaktifkan' : 'Acak urutan soal dinonaktifkan',
+        showConfirmButton: false,
+        timer: 1400
+      });
     } catch (err) {
+      const el = document.getElementById('toggle-shuffle-questions');
+      if (el) el.checked = !checked;
       Swal.fire({ icon: 'error', title: 'Gagal Mengubah Pengacakan', text: err.message });
     }
   },
 
-  toggleChoiceShuffle(checked) {
+  async toggleChoiceShuffle(checked) {
     if (!this.currentExamId) return;
     localStorage.setItem(`examkita_shuffle_choices_${this.currentExamId}`, checked ? '1' : '0');
+    try {
+      await API.put(`/api/exams/${this.currentExamId}`, { shuffle_choices: checked ? 1 : 0 });
+      if (this.currentExamData) this.currentExamData.shuffle_choices = checked ? 1 : 0;
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: checked ? 'Acak pilihan jawaban diaktifkan' : 'Acak pilihan jawaban dinonaktifkan',
+        showConfirmButton: false,
+        timer: 1400
+      });
+    } catch (err) {
+      const el = document.getElementById('toggle-shuffle-choices');
+      if (el) el.checked = !checked;
+      Swal.fire({ icon: 'error', title: 'Gagal Mengubah Pengacakan', text: err.message });
+    }
   },
 
   setQuestionFilter(filter) {

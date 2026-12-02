@@ -1,12 +1,27 @@
 const GradingManager = {
   currentExamId: null,
   currentSessionId: null,
+  lastLoadedSessionId: null,
   currentStudentName: '',
   submittableSessions: [],
   currentSessionPayload: null,
   currentQuestionIdx: 0,
+  socketBound: false,
+
+  bindSocketEvents() {
+    if (this.socketBound || typeof App === 'undefined' || !App.socket) return;
+    this.socketBound = true;
+    App.socket.on('session:update', (data) => {
+      if (App.currentView === 'view-grading-manager' && this.currentExamId) {
+        if (!data || !data.examId || Number(data.examId) === Number(this.currentExamId)) {
+          this.refreshSessionsList();
+        }
+      }
+    });
+  },
 
   async initFromSidebar() {
+    this.bindSocketEvents();
     const selectEl = document.getElementById('grading-exam-select');
     try {
       const res = await API.get('/api/exams');
@@ -35,10 +50,30 @@ const GradingManager = {
     }
   },
 
+  async refreshSessionsList() {
+    if (!this.currentExamId) return;
+    try {
+      const res = await API.get(`/api/exams/${this.currentExamId}/monitor`);
+      const { sessions } = res.data;
+      this.submittableSessions = (sessions || []).filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status));
+      this.renderStudentsList();
+    } catch (e) {}
+  },
+
   async openGrading(examId) {
     if (!examId) return;
+    this.bindSocketEvents();
+    if (Number(this.currentExamId) !== Number(examId)) {
+      this.currentSessionId = null;
+      this.lastLoadedSessionId = null;
+      this.currentQuestionIdx = 0;
+    }
     this.currentExamId = Number(examId);
     App.showView('view-grading-manager');
+
+    if (App.socket) {
+      App.socket.emit('join:exam', { examId: this.currentExamId });
+    }
 
     const examSelect = document.getElementById('grading-exam-select');
     if (examSelect && (!examSelect.options.length || examSelect.value !== String(examId))) {
@@ -129,7 +164,9 @@ const GradingManager = {
 
   async loadSessionDetails(sessionId) {
     if (!sessionId) return;
+    const isSwitchingSession = Number(this.lastLoadedSessionId) !== Number(sessionId);
     this.currentSessionId = Number(sessionId);
+    this.lastLoadedSessionId = Number(sessionId);
     this.renderStudentsList();
 
     const container = document.getElementById('grading-content-area');
@@ -142,7 +179,7 @@ const GradingManager = {
 
       const answers = res.data.answers || [];
       const firstUngradedEssayIdx = answers.findIndex((a) => a.question_type === 'ESSAY' && (a.essay_score === null || a.essay_score === undefined));
-      if (this.currentQuestionIdx >= answers.length) {
+      if (isSwitchingSession || this.currentQuestionIdx >= answers.length) {
         this.currentQuestionIdx = firstUngradedEssayIdx >= 0 ? firstUngradedEssayIdx : 0;
       }
 
@@ -162,14 +199,18 @@ const GradingManager = {
       .map((a, idx) => {
         const isCurrent = idx === this.currentQuestionIdx;
         const isEssay = a.question_type === 'ESSAY';
+        const isGradedEssay = isEssay && a.essay_score !== null && a.essay_score !== undefined;
         return `
           <button type="button" onclick="GradingManager.selectQuestionIndex(${idx})"
             class="px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
               isCurrent
                 ? 'examkita-btn-primary shadow-sm'
+                : isGradedEssay
+                ? 'bg-emerald-50 border border-emerald-300 text-emerald-700 hover:bg-emerald-100'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }">
             Soal ${idx + 1} <span class="opacity-75">${isEssay ? 'ESAI' : 'PG'}</span>
+            ${isGradedEssay ? '<i class="fa-solid fa-check ml-1 text-[10px]"></i>' : ''}
           </button>
         `;
       })
@@ -201,6 +242,7 @@ const GradingManager = {
 
     const isEssay = a.question_type === 'ESSAY';
     const essayScoreVal = a.essay_score !== null && a.essay_score !== undefined ? a.essay_score : '';
+    const inputId = `grade-input-${a.question_id}`;
 
     container.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200">
@@ -232,7 +274,9 @@ const GradingManager = {
               ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${a.is_correct ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
                    ${a.is_correct ? `Benar (+${a.weight} Poin)` : 'Salah (0 Poin)'}
                  </span>`
-              : ''
+              : a.essay_score !== null && a.essay_score !== undefined
+              ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Sudah Dinilai (${a.essay_score}/${a.weight})</span>`
+              : '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">Belum Dinilai</span>'
           }
         </div>
         <p class="font-lora text-base font-bold text-slate-900 leading-relaxed mb-4">${a.question_text}</p>
@@ -260,7 +304,7 @@ const GradingManager = {
         <div class="flex flex-wrap items-center justify-end gap-3 mb-5">
           <span class="text-sm font-extrabold text-[#1967ab]">NILAI</span>
           <div class="flex items-center border border-[#1967ab] rounded-lg overflow-hidden bg-white">
-            <input type="number" min="0" max="${a.weight}" step="0.5" id="grade-input-${a.answer_id}"
+            <input type="number" min="0" max="${a.weight}" step="0.5" id="${inputId}"
               value="${essayScoreVal}"
               class="w-20 px-3 py-1.5 text-center font-bold text-sm outline-none"
               placeholder="0">
@@ -278,8 +322,8 @@ const GradingManager = {
         </button>
 
         ${
-          isEssay && a.answer_id
-            ? `<button type="button" onclick="GradingManager.saveGradeAndNext(${a.answer_id}, ${a.weight})"
+          isEssay
+            ? `<button type="button" onclick="GradingManager.saveGradeAndNext(${a.answer_id || 0}, ${a.question_id}, ${a.weight})"
                  class="px-5 py-2 rounded-xl examkita-btn-primary text-xs font-bold shadow-sm">
                  ${idx < answers.length - 1 ? 'Simpan dan berikutnya' : 'Simpan Nilai'}
                </button>`
@@ -292,8 +336,8 @@ const GradingManager = {
     `;
   },
 
-  async saveGradeAndNext(answerId, maxWeight) {
-    const input = document.getElementById(`grade-input-${answerId}`);
+  async saveGradeAndNext(answerId, questionId, maxWeight) {
+    const input = document.getElementById(`grade-input-${questionId}`);
     const scoreVal = parseFloat(input ? input.value : '');
 
     if (isNaN(scoreVal) || scoreVal < 0 || scoreVal > maxWeight) {
@@ -306,10 +350,18 @@ const GradingManager = {
     }
 
     try {
-      const res = await API.put(`/api/answers/${answerId}/grade`, { essay_score: scoreVal });
+      const res = await API.put(`/api/answers/${answerId || 0}/grade`, {
+        essay_score: scoreVal,
+        session_id: this.currentSessionId,
+        question_id: questionId
+      });
+
       const curAnswers = this.currentSessionPayload.answers || [];
       if (curAnswers[this.currentQuestionIdx]) {
         curAnswers[this.currentQuestionIdx].essay_score = scoreVal;
+        if (res.data.answerId) {
+          curAnswers[this.currentQuestionIdx].answer_id = res.data.answerId;
+        }
       }
       this.currentSessionPayload.session.final_score = res.data.finalScore;
       this.currentSessionPayload.session.status = res.data.sessionStatus;
@@ -364,6 +416,7 @@ const GradingManager = {
       });
 
       this.currentSessionId = null;
+      this.lastLoadedSessionId = null;
       this.currentStudentName = '';
       this.currentQuestionIdx = 0;
       await this.openGrading(this.currentExamId);

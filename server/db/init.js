@@ -42,18 +42,18 @@ async function initDatabase() {
     const hashedSiswaPass = await bcrypt.hash('siswa123', 10);
 
     const usersSeed = [
-      { name: 'Administrator Edulock', email: 'admin@examkita.com', password: hashedAdminPass, role: 'ADMIN' },
-      { name: 'Bpk. Hendra S.Kom (Penyelenggara)', email: 'guru@examkita.com', password: hashedGuruPass, role: 'PENYELENGGARA' },
-      { name: 'Deva Naufal (Peserta Ujian)', email: 'siswa@examkita.com', password: hashedSiswaPass, role: 'PESERTA' },
-      { name: 'Siswa Contoh 2', email: 'siswa2@examkita.com', password: hashedSiswaPass, role: 'PESERTA' }
+      { name: 'Administrator Edulock', email: 'admin@examkita.com', password: hashedAdminPass, plain_password: 'admin123', role: 'ADMIN' },
+      { name: 'Bpk. Hendra S.Kom (Penyelenggara)', email: 'guru@examkita.com', password: hashedGuruPass, plain_password: 'guru123', role: 'PENYELENGGARA' },
+      { name: 'Deva Naufal (Peserta Ujian)', email: 'siswa@examkita.com', password: hashedSiswaPass, plain_password: 'siswa123', role: 'PESERTA' },
+      { name: 'Siswa Contoh 2', email: 'siswa2@examkita.com', password: hashedSiswaPass, plain_password: 'siswa123', role: 'PESERTA' }
     ];
 
     for (const u of usersSeed) {
       await connection.execute(
-        `INSERT INTO users (name, email, password, role)
-         VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role);`,
-        [u.name, u.email, u.password, u.role]
+        `INSERT INTO users (name, email, password, plain_password, role)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), plain_password = COALESCE(plain_password, VALUES(plain_password));`,
+        [u.name, u.email, u.password, u.plain_password, u.role]
       );
     }
     console.log('✅ Akun default berhasil di-seed:');

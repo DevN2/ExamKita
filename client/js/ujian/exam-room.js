@@ -51,7 +51,7 @@ const ExamRoom = {
 
       this.sessionId = session.id;
       this.examId = exam.id;
-      const shouldShuffleChoices = localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
+      const shouldShuffleChoices = !exam.shuffle_choices && localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
       this.questions = (questions || []).map((q) => {
         if (shouldShuffleChoices && q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(q.choices)) {
           return { ...q, choices: [...q.choices].sort(() => Math.random() - 0.5) };
@@ -62,13 +62,23 @@ const ExamRoom = {
       this.flaggedQuestions = new Set();
       this.currentIndex = 0;
       this.remainingSeconds = session.remaining_seconds;
-      this.violationCount = 0;
+      this.violationCount = Number(session.violation_count || 0);
       this.isSubmitted = false;
       this.lookAwayCounter = 0;
       this.lookingAwayConsecutiveFrames = 0;
       this.noFaceConsecutiveFrames = 0;
       this.isGazeFrozen = false;
-    this.flaggedQuestions = new Set();
+
+      const vBadge = document.getElementById('room-violation-badge');
+      if (vBadge) {
+        if (this.violationCount > 0) {
+          vBadge.innerText = `${this.violationCount} Pelanggaran`;
+          vBadge.classList.remove('hidden');
+        } else {
+          vBadge.innerText = '0 Pelanggaran';
+          vBadge.classList.add('hidden');
+        }
+      }
 
       const lookCountEl = document.getElementById('ai-lookaway-count');
       if (lookCountEl) lookCountEl.innerText = '0';
@@ -473,22 +483,25 @@ const ExamRoom = {
     const msgEl = document.getElementById('gaze-freeze-message');
     if (overlay) overlay.classList.remove('hidden');
 
-    const directionMap = {
-      'Kanan': 'ke kanan',
-      'Kiri': 'ke kiri',
-      'Atas': 'ke atas',
-      'Bawah': 'ke bawah'
-    };
-    const dirText = directionMap[direction] || 'ke samping';
-
     if (msgEl) {
+      if (direction === 'NO_FACE' || !direction) {
+        msgEl.innerHTML = 'Wajah Anda <b class="text-rose-400">tidak terdeteksi di kamera</b>. Kembali posisikan wajah Anda menghadap layar untuk melanjutkan ujian.';
+        return;
+      }
+
+      const directionMap = {
+        'Kanan': 'ke kanan',
+        'Kiri': 'ke kiri',
+        'Atas': 'ke atas',
+        'Bawah': 'ke bawah'
+      };
+      const dirText = directionMap[direction] || 'ke samping';
       msgEl.innerHTML = `Pandangan Anda terdeteksi menoleh <b class="text-rose-400">${dirText}</b>. Kembali hadapkan wajah Anda ke layar untuk melanjutkan ujian.`;
     }
   },
 
   hideGazeFreeze() {
     this.isGazeFrozen = false;
-    this.flaggedQuestions = new Set();
     const overlay = document.getElementById('room-gaze-freeze-overlay');
     if (overlay) overlay.classList.add('hidden');
   },
@@ -530,7 +543,7 @@ const ExamRoom = {
 
           if (this.noFaceConsecutiveFrames === 6) {
             this.reportViolation('FACE_NOT_DETECTED', 'Wajah peserta tidak terdeteksi di kamera.');
-            this.showGazeFreeze('');
+            this.showGazeFreeze('NO_FACE');
           }
           return;
         }
@@ -556,18 +569,21 @@ const ExamRoom = {
         const ratioV = (noseY - eyeMidY) / (eyeDist || 1);
 
         const H_THRESHOLD = 0.20;
-        const V_THRESHOLD = 0.30;
+        const V_UP_THRESHOLD = 0.19;
+        const V_DOWN_THRESHOLD = 0.52;
 
-        const isLookingStraight = Math.abs(ratioH) <= H_THRESHOLD && ratioV <= 0.55 && ratioV >= 0.10;
+        const isLookingStraight = Math.abs(ratioH) <= H_THRESHOLD && ratioV <= V_DOWN_THRESHOLD && ratioV >= V_UP_THRESHOLD;
 
         let gazeDirection = null;
-        if (Math.abs(ratioH) > H_THRESHOLD) {
+        const hExcess = Math.max(0, Math.abs(ratioH) - H_THRESHOLD);
+        const vUpExcess = Math.max(0, V_UP_THRESHOLD - ratioV);
+        const vDownExcess = Math.max(0, ratioV - V_DOWN_THRESHOLD);
+        const vExcess = Math.max(vUpExcess, vDownExcess);
+
+        if (vExcess > 0 && vExcess >= hExcess) {
+          gazeDirection = vUpExcess >= vDownExcess ? 'Atas' : 'Bawah';
+        } else if (hExcess > 0) {
           gazeDirection = ratioH < -H_THRESHOLD ? 'Kanan' : 'Kiri';
-        }
-        if (ratioV > 0.55) {
-          gazeDirection = 'Bawah';
-        } else if (ratioV < 0.10) {
-          gazeDirection = 'Atas';
         }
 
         if (isLookingStraight) {
@@ -593,9 +609,7 @@ const ExamRoom = {
             this.lookAwayCounter++;
             if (lookCountEl) lookCountEl.innerText = this.lookAwayCounter;
 
-            if (!this.isGazeFrozen) {
-              this.showGazeFreeze(directionLabel);
-            }
+            this.showGazeFreeze(directionLabel);
 
             this.showGazeWarning(
               'Peringatan: Fokus ke Layar!',

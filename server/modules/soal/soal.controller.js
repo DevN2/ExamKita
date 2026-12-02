@@ -18,9 +18,20 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }
 });
 
+function formatDateTimeForMysql(val) {
+  if (!val || val instanceof Date) return val;
+  const s = String(val).trim().replace('T', ' ');
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s)) {
+    return `${s}:00`;
+  }
+  return s;
+}
+
 async function createExam(req, res) {
   try {
-    const { title, description, duration_minutes, start_time, end_time, shuffle_questions } = req.body;
+    await db.ensureShuffleChoicesColumn();
+
+    const { title, description, duration_minutes, start_time, end_time, shuffle_questions, shuffle_choices } = req.body;
     if (!title || !start_time || !end_time) {
       return res.status(400).json({
         success: false,
@@ -28,13 +39,24 @@ async function createExam(req, res) {
       });
     }
 
+    const formattedStart = formatDateTimeForMysql(start_time);
+    const formattedEnd = formatDateTimeForMysql(end_time);
+
+    if (new Date(end_time) <= new Date(start_time)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Waktu selesai ujian harus lebih lambat dari waktu mulai.'
+      });
+    }
+
     const duration = parseInt(duration_minutes, 10) || 60;
     const shuffle = shuffle_questions ? 1 : 0;
+    const shuffleChoices = shuffle_choices ? 1 : 0;
 
     const result = await db.query(
-      `INSERT INTO exams (title, description, duration_minutes, start_time, end_time, shuffle_questions, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [title, description || '', duration, start_time, end_time, shuffle, req.user.id]
+      `INSERT INTO exams (title, description, duration_minutes, start_time, end_time, shuffle_questions, shuffle_choices, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [title, description || '', duration, formattedStart, formattedEnd, shuffle, shuffleChoices, req.user.id]
     );
 
     return res.status(201).json({
@@ -44,7 +66,7 @@ async function createExam(req, res) {
     });
   } catch (error) {
     console.error('Create exam error:', error);
-    return res.status(500).json({ success: false, message: 'Gagal membuat ujian baru.' });
+    return res.status(500).json({ success: false, message: 'Gagal membuat ujian baru: ' + error.message });
   }
 }
 
@@ -119,6 +141,7 @@ async function getExamById(req, res) {
 
 async function updateExam(req, res) {
   try {
+    await db.ensureShuffleChoicesColumn();
     const { id } = req.params;
     const existing = await db.query('SELECT * FROM exams WHERE id = ?', [id]);
     if (existing.length === 0) {
@@ -131,14 +154,15 @@ async function updateExam(req, res) {
       duration_minutes = cur.duration_minutes,
       start_time = cur.start_time,
       end_time = cur.end_time,
-      shuffle_questions = cur.shuffle_questions
+      shuffle_questions = cur.shuffle_questions,
+      shuffle_choices = cur.shuffle_choices
     } = req.body;
 
     await db.query(
       `UPDATE exams 
-       SET title = ?, description = ?, duration_minutes = ?, start_time = ?, end_time = ?, shuffle_questions = ?
+       SET title = ?, description = ?, duration_minutes = ?, start_time = ?, end_time = ?, shuffle_questions = ?, shuffle_choices = ?
        WHERE id = ?`,
-      [title, description, duration_minutes, start_time, end_time, shuffle_questions ? 1 : 0, id]
+      [title, description, duration_minutes, formatDateTimeForMysql(start_time), formatDateTimeForMysql(end_time), shuffle_questions ? 1 : 0, shuffle_choices ? 1 : 0, id]
     );
 
     return res.json({ success: true, message: 'Data ujian berhasil diperbarui.' });

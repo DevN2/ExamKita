@@ -1,5 +1,19 @@
 const PesertaResults = {
+  socketBound: false,
+
+  bindSocketEvents() {
+    if (this.socketBound || typeof App === 'undefined' || !App.socket) return;
+    this.socketBound = true;
+    App.socket.on('session:update', (data) => {
+      const curUser = API.getUser();
+      if (App.currentView === 'view-peserta-results' && (!data || !data.userId || (curUser && Number(data.userId) === Number(curUser.id)))) {
+        this.loadResults();
+      }
+    });
+  },
+
   async loadResults() {
+    this.bindSocketEvents();
     const tbody = document.getElementById('peserta-results-table-body');
     const fallback = document.getElementById('peserta-results-list');
     if (!tbody) return;

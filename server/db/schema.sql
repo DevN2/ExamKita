@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `name` VARCHAR(100) NOT NULL,
   `email` VARCHAR(100) NOT NULL UNIQUE,
   `password` VARCHAR(255) NOT NULL,
+  `plain_password` VARCHAR(255) NULL,
   `role` ENUM('ADMIN', 'PENYELENGGARA', 'PESERTA') NOT NULL DEFAULT 'PESERTA',
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS `exams` (
   `start_time` DATETIME NOT NULL,
   `end_time` DATETIME NOT NULL,
   `shuffle_questions` TINYINT(1) DEFAULT 0,
+  `shuffle_choices` TINYINT(1) DEFAULT 0,
   `created_by` INT NOT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE CASCADE

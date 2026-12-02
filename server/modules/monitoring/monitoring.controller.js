@@ -33,15 +33,22 @@ async function reportViolation(req, res) {
       [sessionId, type, timestamp, notes || null]
     );
 
+    const countRows = await db.query(
+      'SELECT COUNT(*) as total FROM violations WHERE session_id = ?',
+      [sessionId]
+    );
+    const sessionViolationCount = countRows[0] ? Number(countRows[0].total) : 1;
+
     const violationData = {
       id: result.insertId,
-      sessionId,
+      sessionId: Number(sessionId),
       examId: session.exam_id,
       studentId: session.user_id,
       studentName: session.student_name,
       type,
       notes: notes || '',
-      occurredAt: timestamp
+      occurredAt: timestamp,
+      sessionViolationCount
     };
 
     emitToExam(session.exam_id, 'violation:new', violationData);
@@ -155,9 +162,11 @@ async function getExamMonitoring(req, res) {
        JOIN users u ON s.user_id = u.id
        WHERE s.exam_id = ?
        ORDER BY v.occurred_at DESC
-       LIMIT 50`,
+       LIMIT 200`,
       [examId]
     );
+
+    const totalViolations = sessions.reduce((sum, s) => sum + Number(s.violation_count || 0), 0);
 
     return res.json({
       success: true,
@@ -169,7 +178,7 @@ async function getExamMonitoring(req, res) {
           totalParticipants: sessions.length,
           inProgressCount: sessions.filter((s) => s.status === 'IN_PROGRESS').length,
           submittedCount: sessions.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)).length,
-          violationCount: recentViolations.length
+          violationCount: totalViolations
         }
       }
     });

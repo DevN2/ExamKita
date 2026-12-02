@@ -1,5 +1,5 @@
 const db = require('../../db/db');
-const { emitToExam } = require('../../sockets/monitoring');
+const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
 
 async function getMyExams(req, res) {
   try {
@@ -31,6 +31,7 @@ async function getMyExams(req, res) {
 
 async function startExam(req, res) {
   try {
+    await db.ensureShuffleChoicesColumn();
     const examId = req.params.id;
     const userId = req.user.id;
 
@@ -123,6 +124,9 @@ async function startExam(req, res) {
       if (typeof choices === 'string') {
         try { choices = JSON.parse(choices); } catch (e) { choices = []; }
       }
+      if (exam.shuffle_choices && q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(choices)) {
+        choices = [...choices].sort(() => Math.random() - 0.5);
+      }
       return { ...q, choices };
     });
 
@@ -140,6 +144,12 @@ async function startExam(req, res) {
       answersMap[a.question_id] = a.student_answer;
     }
 
+    const violationRows = await db.query(
+      'SELECT COUNT(*) as total FROM violations WHERE session_id = ?',
+      [session.id]
+    );
+    const existingViolationCount = violationRows[0] ? Number(violationRows[0].total) : 0;
+
     return res.json({
       success: true,
       message: 'Ujian berhasil dimulai.',
@@ -148,13 +158,16 @@ async function startExam(req, res) {
           id: session.id,
           status: session.status,
           started_at: session.started_at,
-          remaining_seconds: remainingSeconds
+          remaining_seconds: remainingSeconds,
+          violation_count: existingViolationCount
         },
         exam: {
           id: exam.id,
           title: exam.title,
           description: exam.description,
-          duration_minutes: exam.duration_minutes
+          duration_minutes: exam.duration_minutes,
+          shuffle_questions: !!exam.shuffle_questions,
+          shuffle_choices: !!exam.shuffle_choices
         },
         questions,
         answers: answersMap
@@ -275,7 +288,7 @@ async function autoSubmitSession(sessionId) {
   }
 
   const finalStatus = hasEssay ? 'UNDER_REVIEW' : 'GRADED';
-  const finalCalculatedScore = totalWeight > 0 ? ((earnedScore / totalWeight) * 100) : 0;
+  const finalCalculatedScore = totalWeight > 0 ? Number(((earnedScore / totalWeight) * 100).toFixed(2)) : 0;
 
   await db.query(
     `UPDATE exam_sessions 
@@ -284,11 +297,15 @@ async function autoSubmitSession(sessionId) {
     [finalStatus, hasEssay ? null : finalCalculatedScore, sessionId]
   );
 
-  emitToExam(session.exam_id, 'session:update', {
+  const submitPayload = {
+    examId: session.exam_id,
     sessionId,
+    userId: session.user_id,
     status: finalStatus,
     finalScore: hasEssay ? null : finalCalculatedScore
-  });
+  };
+  emitToExam(session.exam_id, 'session:update', submitPayload);
+  emitGlobal('session:update', submitPayload);
 
   return {
     status: finalStatus,
