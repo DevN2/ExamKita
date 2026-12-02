@@ -1,0 +1,75 @@
+/* Custom Styles untuk ExamKita (Edulock) */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+
+body {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  background-color: #f8fafc;
+  color: #1e293b;
+}
+
+/* Pulsing red dot untuk indikator rekaman webcam */
+.rec-pulse {
+  animation: pulse-red 1.5s infinite;
+}
+
+@keyframes pulse-red {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 8px rgba(239, 68, 68, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+/* Watermark anti-cheat di background ruang ujian */
+.exam-watermark {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(226, 232, 240, 0.25),
+    rgba(226, 232, 240, 0.25) 100px,
+    rgba(241, 245, 249, 0.25) 100px,
+    rgba(241, 245, 249, 0.25) 200px
+  );
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Proteksi blokir seleksi teks saat ujian */
+.unselectable {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+/* Proteksi anti-screenshot: sembunyikan konten dari screen capture API */
+#view-exam-room {
+  -webkit-print-color-adjust: exact;
+}
+
+/* Blokir drag & drop gambar soal */
+#view-exam-room img {
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
+}

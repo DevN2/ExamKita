@@ -1,0 +1,104 @@
+const bcrypt = require('bcryptjs');
+const db = require('../../db/db');
+
+async function getAllUsers(req, res) {
+  try {
+    const users = await db.query(
+      'SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC'
+    );
+    return res.json({
+      success: true,
+      data: users,
+      message: 'Daftar pengguna berhasil dimuat.'
+    });
+  } catch (error) {
+    console.error('Get all users error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengambil daftar pengguna.' });
+  }
+}
+
+async function createUser(req, res) {
+  try {
+    const { name, email, password, role } = req.body;
+    if (!name || !email || !password || !role) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nama, email, password, dan peran wajib diisi.'
+      });
+    }
+
+    const existing = await db.query('SELECT id FROM users WHERE email = ?', [email]);
+    if (existing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email sudah terdaftar.'
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const result = await db.query(
+      'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+      [name, email, hashedPassword, role]
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: { id: result.insertId, name, email, role },
+      message: 'Pengguna baru berhasil dibuat.'
+    });
+  } catch (error) {
+    console.error('Create user error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal membuat pengguna baru.' });
+  }
+}
+
+async function updateUserRole(req, res) {
+  try {
+    const { id } = req.params;
+    const { role } = req.body;
+
+    if (!['ADMIN', 'PENYELENGGARA', 'PESERTA'].includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Peran tidak valid.'
+      });
+    }
+
+    await db.query('UPDATE users SET role = ? WHERE id = ?', [role, id]);
+    return res.json({
+      success: true,
+      message: 'Peran pengguna berhasil diperbarui.'
+    });
+  } catch (error) {
+    console.error('Update role error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengubah peran pengguna.' });
+  }
+}
+
+async function deleteUser(req, res) {
+  try {
+    const { id } = req.params;
+    if (parseInt(id, 10) === req.user.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tidak dapat menghapus akun Anda sendiri saat sedang login.'
+      });
+    }
+
+    await db.query('DELETE FROM users WHERE id = ?', [id]);
+    return res.json({
+      success: true,
+      message: 'Pengguna berhasil dihapus.'
+    });
+  } catch (error) {
+    console.error('Delete user error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menghapus pengguna.' });
+  }
+}
+
+module.exports = {
+  getAllUsers,
+  createUser,
+  updateUserRole,
+  deleteUser
+};
