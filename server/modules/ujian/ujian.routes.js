@@ -6,12 +6,12 @@ const requireRole = require('../../middleware/role');
 
 router.use(authenticateToken);
 
-router.get('/my-exams', ujianController.getMyExams);
+router.get('/my-exams', requireRole(['PESERTA']), ujianController.getMyExams);
 
-router.post('/exams/:id/start', requireRole(['PESERTA', 'ADMIN']), ujianController.startExam);
+router.post('/exams/:id/start', requireRole(['PESERTA']), ujianController.startExam);
 
-router.put('/sessions/:id/answers', requireRole(['PESERTA', 'ADMIN']), ujianController.saveAnswers);
+router.put('/sessions/:id/answers', requireRole(['PESERTA']), ujianController.saveAnswers);
 
-router.post('/sessions/:id/submit', requireRole(['PESERTA', 'ADMIN']), ujianController.submitExam);
+router.post('/sessions/:id/submit', requireRole(['PESERTA']), ujianController.submitExam);
 
 module.exports = router;

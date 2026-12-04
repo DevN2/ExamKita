@@ -169,10 +169,16 @@ const ExamManager = {
                 class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs transition-colors">
                 Nilai
               </button>
-              <button type="button" onclick="ExamManager.deleteExam(${ex.id})"
-                class="ml-auto p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors" title="Hapus Ujian">
-                <i class="fa-regular fa-trash-can text-xs"></i>
-              </button>
+              <div class="ml-auto flex items-center gap-1">
+                <button type="button" onclick="ExamManager.openEditExamModal(${ex.id})"
+                  class="p-1.5 text-slate-400 hover:text-[#1967ab] rounded-lg hover:bg-sky-50 transition-colors" title="Edit Jadwal Ujian">
+                  <i class="fa-regular fa-pen-to-square text-xs"></i>
+                </button>
+                <button type="button" onclick="ExamManager.deleteExam(${ex.id})"
+                  class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors" title="Hapus Ujian">
+                  <i class="fa-regular fa-trash-can text-xs"></i>
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -180,17 +186,58 @@ const ExamManager = {
       .join('');
   },
 
+  formatDateForInput(dateVal) {
+    const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  },
+
   openCreateExamModal() {
     const now = new Date();
     const inThreeDays = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-    const pad = (n) => String(n).padStart(2, '0');
-    const toInputVal = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const form = document.getElementById('form-create-exam');
+    if (form) form.reset();
 
+    const editIdInput = document.getElementById('exam-edit-id');
+    if (editIdInput) editIdInput.value = '';
+    const modalTitle = document.getElementById('modal-exam-title');
+    if (modalTitle) modalTitle.innerText = 'Buat Jadwal Ujian Baru';
+    const saveBtn = document.getElementById('btn-save-exam');
+    if (saveBtn) saveBtn.innerText = 'Simpan Jadwal';
+
+    const durInput = document.getElementById('exam-duration');
+    if (durInput) durInput.value = '60';
     const startInput = document.getElementById('exam-start-time');
-    if (startInput) startInput.value = toInputVal(now);
-
+    if (startInput) startInput.value = this.formatDateForInput(now);
     const endInput = document.getElementById('exam-end-time');
-    if (endInput) endInput.value = toInputVal(inThreeDays);
+    if (endInput) endInput.value = this.formatDateForInput(inThreeDays);
+
+    const modal = document.getElementById('modal-create-exam');
+    if (modal) modal.classList.remove('hidden');
+  },
+
+  openEditExamModal(examId) {
+    if (!examId) return;
+    const exam = this.allExams.find((e) => Number(e.id) === Number(examId))
+      || (this.currentExamData && Number(this.currentExamData.id) === Number(examId) ? this.currentExamData : null);
+    if (!exam) return;
+
+    const editIdInput = document.getElementById('exam-edit-id');
+    if (editIdInput) editIdInput.value = String(exam.id);
+    const modalTitle = document.getElementById('modal-exam-title');
+    if (modalTitle) modalTitle.innerText = 'Edit Jadwal Ujian';
+    const saveBtn = document.getElementById('btn-save-exam');
+    if (saveBtn) saveBtn.innerText = 'Simpan Perubahan';
+
+    document.getElementById('exam-title').value = exam.title || '';
+    document.getElementById('exam-desc').value = exam.description || '';
+    document.getElementById('exam-duration').value = String(exam.duration_minutes || 60);
+    document.getElementById('exam-start-time').value = this.formatDateForInput(exam.start_time);
+    document.getElementById('exam-end-time').value = this.formatDateForInput(exam.end_time);
+    document.getElementById('exam-shuffle').checked = !!exam.shuffle_questions;
+    const shuffleChoicesEl = document.getElementById('exam-shuffle-choices');
+    if (shuffleChoicesEl) shuffleChoicesEl.checked = !!exam.shuffle_choices;
 
     const modal = document.getElementById('modal-create-exam');
     if (modal) modal.classList.remove('hidden');
@@ -203,29 +250,56 @@ const ExamManager = {
 
   async handleCreateExam(e) {
     e.preventDefault();
+    const editId = (document.getElementById('exam-edit-id')?.value || '').trim();
     const title = document.getElementById('exam-title').value.trim();
     const description = document.getElementById('exam-desc').value.trim();
     const duration_minutes = parseInt(document.getElementById('exam-duration').value, 10);
     const start_time = document.getElementById('exam-start-time').value;
     const end_time = document.getElementById('exam-end-time').value;
     const shuffle_questions = document.getElementById('exam-shuffle').checked;
+    const shuffle_choices = document.getElementById('exam-shuffle-choices')?.checked || false;
+
+    if (new Date(end_time) <= new Date(start_time)) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Jadwal Tidak Valid',
+        text: 'Waktu selesai ujian harus lebih lambat dari waktu mulai.'
+      });
+      return;
+    }
+
+    const payload = {
+      title,
+      description,
+      duration_minutes,
+      start_time,
+      end_time,
+      shuffle_questions,
+      shuffle_choices
+    };
 
     try {
-      await API.post('/api/exams', {
-        title,
-        description,
-        duration_minutes,
-        start_time,
-        end_time,
-        shuffle_questions
-      });
-
-      Swal.fire({ icon: 'success', title: 'Ujian Berhasil Dibuat', timer: 1200, showConfirmButton: false });
-      this.closeCreateExamModal();
-      document.getElementById('form-create-exam').reset();
-      this.loadExams();
+      if (editId) {
+        await API.put(`/api/exams/${editId}`, payload);
+        Swal.fire({ icon: 'success', title: 'Jadwal Ujian Diperbarui', timer: 1200, showConfirmButton: false });
+        this.closeCreateExamModal();
+        await this.loadExams();
+        if (App.currentView === 'view-exam-detail' && Number(this.currentExamId) === Number(editId)) {
+          await this.viewExamDetails(editId, this.editingQuestionId);
+        }
+      } else {
+        await API.post('/api/exams', payload);
+        Swal.fire({ icon: 'success', title: 'Ujian Berhasil Dibuat', timer: 1200, showConfirmButton: false });
+        this.closeCreateExamModal();
+        document.getElementById('form-create-exam').reset();
+        await this.loadExams();
+      }
     } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Gagal Membuat Ujian', text: err.message });
+      Swal.fire({
+        icon: 'error',
+        title: editId ? 'Gagal Memperbarui Ujian' : 'Gagal Membuat Ujian',
+        text: err.message
+      });
     }
   },
 
@@ -243,6 +317,11 @@ const ExamManager = {
     if (confirm.isConfirmed) {
       try {
         await API.delete(`/api/exams/${examId}`);
+        if (Number(this.currentExamId) === Number(examId)) {
+          this.currentExamId = null;
+          this.currentExamData = null;
+          this.currentQuestions = [];
+        }
         Swal.fire({ icon: 'success', title: 'Ujian Dihapus', timer: 1000, showConfirmButton: false });
         this.loadExams();
       } catch (err) {
@@ -252,7 +331,17 @@ const ExamManager = {
   },
 
   async viewExamDetails(examId, selectQuestionId = null) {
+    const isSwitchingExam = Number(this.currentExamId) !== Number(examId);
     this.currentExamId = Number(examId);
+    if (isSwitchingExam) {
+      this.questionFilter = 'ALL';
+      document.querySelectorAll('.q-filter-btn').forEach((btn) => {
+        const active = btn.getAttribute('data-qfilter') === 'ALL';
+        btn.className = active
+          ? 'q-filter-btn py-1.5 px-2 rounded-lg text-xs font-bold examkita-btn-primary'
+          : 'q-filter-btn py-1.5 px-2 rounded-lg text-xs font-bold bg-[#eef4fa] text-[#1967ab] hover:bg-sky-100';
+      });
+    }
     App.showView('view-exam-detail');
 
     const questionsList = document.getElementById('questions-list-body');
@@ -412,7 +501,7 @@ const ExamManager = {
               }">
                 ${globalIdx + 1}
               </span>
-              <span class="text-xs text-slate-700 font-medium truncate">${q.question_text}</span>
+              <span class="text-xs text-slate-700 font-medium truncate">${App.escapeHtml(q.question_text)}</span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
               <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700">
@@ -647,7 +736,18 @@ const ExamManager = {
 
     if (question_type === 'MULTIPLE_CHOICE') {
       choices = this.editorChoices.map((c) => ({ key: c.key, text: (c.text || '').trim() }));
-      correct_answer = this.editorCorrectAnswer || 'A';
+      const nonEmptyChoices = choices.filter((c) => c.text.length > 0);
+      if (nonEmptyChoices.length < 2) {
+        Swal.fire({ icon: 'warning', title: 'Pilihan Jawaban Kurang', text: 'Isi minimal 2 pilihan jawaban untuk soal Pilihan Ganda.' });
+        return;
+      }
+      const selectedChoice = choices.find((c) => c.key === this.editorCorrectAnswer);
+      if (!selectedChoice || !selectedChoice.text) {
+        Swal.fire({ icon: 'warning', title: 'Kunci Jawaban Kosong', text: 'Kunci jawaban yang dipilih harus memiliki teks jawaban.' });
+        return;
+      }
+      choices = nonEmptyChoices;
+      correct_answer = this.editorCorrectAnswer;
     } else {
       correct_answer = document.getElementById('editor-essay-key').value.trim();
     }
@@ -875,11 +975,12 @@ const ExamManager = {
               { key: 'D', text: optD }
             ].filter((c) => c.text && c.text.length > 0);
 
-            correct_answer = keyAns ? keyAns.toUpperCase().charAt(0) : 'A';
+            const rawKey = keyAns ? keyAns.toUpperCase().charAt(0) : '';
+            correct_answer = choices.some((c) => c.key === rawKey) ? rawKey : (choices[0] ? choices[0].key : 'A');
           }
 
           parsedQuestions.push({
-            order_index: idx + 1,
+            order_index: this.currentQuestions.length + idx + 1,
             question_text: text,
             question_type: type,
             weight,
@@ -906,8 +1007,8 @@ const ExamManager = {
                 ${q.question_type === 'ESSAY' ? 'Esai' : 'PG'}
               </span>
             </td>
-            <td class="p-2 text-slate-800 font-medium">${q.question_text}</td>
-            <td class="p-2 font-bold text-emerald-700">${q.correct_answer || '-'}</td>
+            <td class="p-2 text-slate-800 font-medium">${App.escapeHtml(q.question_text)}</td>
+            <td class="p-2 font-bold text-emerald-700">${App.escapeHtml(q.correct_answer || '-')}</td>
             <td class="p-2 font-semibold text-slate-600">${q.weight}</td>
           </tr>
         `

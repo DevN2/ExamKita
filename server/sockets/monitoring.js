@@ -12,12 +12,6 @@ function initSocket(io) {
       }
     });
 
-    socket.on('violation:report', (payload) => {
-      if (payload?.examId) {
-        io.to(`exam_${payload.examId}`).emit('violation:new', payload);
-      }
-    });
-
     socket.on('disconnect', () => {
     });
   });

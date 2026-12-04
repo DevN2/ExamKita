@@ -279,21 +279,21 @@ const GradingManager = {
               : '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">Belum Dinilai</span>'
           }
         </div>
-        <p class="font-lora text-base font-bold text-slate-900 leading-relaxed mb-4">${a.question_text}</p>
+        <p class="font-lora text-base font-bold text-slate-900 leading-relaxed mb-4">${App.escapeHtml(a.question_text)}</p>
       </div>
 
       <div class="mb-5">
         <p class="text-xs font-bold text-[#1967ab] mb-1.5">Jawaban Peserta</p>
         <div class="p-4 rounded-xl border border-[#1967ab]/40 bg-[#f8fbff] text-sm text-slate-800 whitespace-pre-wrap min-h-[90px]">${
           a.student_answer && String(a.student_answer).trim() !== ''
-            ? a.student_answer
+            ? App.escapeHtml(a.student_answer)
             : '<span class="italic text-slate-400">Tidak dijawab</span>'
         }</div>
         ${
           !isEssay
-            ? `<p class="text-xs text-slate-500 mt-2">Kunci Jawaban Benar: <b class="text-emerald-700">${a.correct_answer || '-'}</b></p>`
+            ? `<p class="text-xs text-slate-500 mt-2">Kunci Jawaban Benar: <b class="text-emerald-700">${App.escapeHtml(a.correct_answer || '-')}</b></p>`
             : a.correct_answer
-            ? `<p class="text-xs text-slate-500 mt-2">Panduan Jawaban: <b>${a.correct_answer}</b></p>`
+            ? `<p class="text-xs text-slate-500 mt-2">Panduan Jawaban: <b>${App.escapeHtml(a.correct_answer)}</b></p>`
             : ''
         }
       </div>
@@ -359,7 +359,7 @@ const GradingManager = {
 
       const roundedFinal = res.data.finalScore !== null && res.data.finalScore !== undefined
         ? Math.round(Number(res.data.finalScore))
-        : res.data.finalScore;
+        : null;
 
       const curAnswers = this.currentSessionPayload.answers || [];
       if (curAnswers[this.currentQuestionIdx]) {
@@ -381,8 +381,10 @@ const GradingManager = {
       Swal.fire({
         icon: 'success',
         title: 'Nilai Esai Tersimpan',
-        text: `Status: ${res.data.sessionStatus} | Nilai Total: ${roundedFinal}`,
-        timer: 1200,
+        text: roundedFinal !== null
+          ? `Status: Selesai Dinilai | Nilai Total: ${roundedFinal}`
+          : 'Tersimpan. Masih ada soal esai lain yang perlu dinilai.',
+        timer: 1300,
         showConfirmButton: false
       });
 

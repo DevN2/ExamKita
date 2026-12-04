@@ -37,8 +37,11 @@ const AdminUsers = {
     const tableBody = document.getElementById('table-users-body');
     if (!tableBody) return;
 
+    const currentUser = API.getUser() || {};
+
     tableBody.innerHTML = this.usersCache
       .map((u, idx) => {
+        const isSelf = Number(u.id) === Number(currentUser.id);
         const hasPlain = u.plain_password !== null && u.plain_password !== undefined && u.plain_password !== '';
         const isRevealed = this.revealedIds.has(u.id);
         const passwordCell = hasPlain
@@ -55,11 +58,11 @@ const AdminUsers = {
         return `
           <tr class="border-b border-slate-100 hover:bg-slate-50">
             <td class="py-3 px-4 text-slate-500 font-medium">${idx + 1}</td>
-            <td class="py-3 px-4 font-semibold text-slate-800">${this.escapeHtml(u.name)}</td>
+            <td class="py-3 px-4 font-semibold text-slate-800">${this.escapeHtml(u.name)}${isSelf ? ' <span class="text-[10px] font-bold text-[#1967ab] bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-full ml-1">Anda</span>' : ''}</td>
             <td class="py-3 px-4 text-slate-600">${this.escapeHtml(u.email)}</td>
             <td class="py-3 px-4">${passwordCell}</td>
             <td class="py-3 px-4">
-              <select onchange="AdminUsers.changeRole(${u.id}, this.value)" class="text-xs font-semibold px-2 py-1 rounded border ${
+              <select onchange="AdminUsers.changeRole(${u.id}, this.value)" ${isSelf ? 'disabled title="Tidak dapat mengubah peran akun Anda sendiri"' : ''} class="text-xs font-semibold px-2 py-1 rounded border disabled:opacity-60 disabled:cursor-not-allowed ${
                 u.role === 'ADMIN'
                   ? 'bg-purple-50 text-purple-700 border-purple-200'
                   : u.role === 'PENYELENGGARA'
@@ -76,8 +79,8 @@ const AdminUsers = {
                 class="text-xs font-semibold text-[#1967ab] hover:bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
                 <i class="fa-solid fa-key mr-1"></i> Ubah Password
               </button>
-              <button type="button" onclick="AdminUsers.deleteUser(${u.id})"
-                class="text-xs font-medium text-red-600 hover:text-red-800 px-2 py-1 rounded hover:bg-red-50">
+              <button type="button" onclick="AdminUsers.deleteUser(${u.id})" ${isSelf ? 'disabled title="Tidak dapat menghapus akun sendiri"' : ''}
+                class="text-xs font-medium text-red-600 hover:text-red-800 px-2 py-1 rounded hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed">
                 <i class="fa-solid fa-trash-can mr-1"></i> Hapus
               </button>
             </td>

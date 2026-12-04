@@ -21,11 +21,29 @@ async function getAllUsers(req, res) {
 async function createUser(req, res) {
   try {
     await db.ensurePlainPasswordColumn();
-    const { name, email, password, role } = req.body;
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    const role = req.body.role;
+
     if (!name || !email || !password || !role) {
       return res.status(400).json({
         success: false,
         message: 'Nama, email, password, dan peran wajib diisi.'
+      });
+    }
+
+    if (!['ADMIN', 'PENYELENGGARA', 'PESERTA'].includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Peran pengguna tidak valid.'
+      });
+    }
+
+    if (password.trim().length < 4) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password minimal 4 karakter.'
       });
     }
 
@@ -58,6 +76,13 @@ async function updateUserRole(req, res) {
   try {
     const { id } = req.params;
     const { role } = req.body;
+
+    if (parseInt(id, 10) === req.user.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tidak dapat mengubah peran akun Anda sendiri saat sedang login.'
+      });
+    }
 
     if (!['ADMIN', 'PENYELENGGARA', 'PESERTA'].includes(role)) {
       return res.status(400).json({

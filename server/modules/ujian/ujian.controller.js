@@ -1,9 +1,43 @@
 const db = require('../../db/db');
 const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
 
+async function finalizeExpiredSessions({ examId = null, userId = null } = {}) {
+  try {
+    let sql = `
+      SELECT s.id
+      FROM exam_sessions s
+      JOIN exams e ON s.exam_id = e.id
+      WHERE s.status = 'IN_PROGRESS'
+        AND (
+          e.end_time <= NOW()
+          OR (s.started_at IS NOT NULL AND TIMESTAMPADD(MINUTE, e.duration_minutes, s.started_at) <= NOW())
+        )
+    `;
+    const params = [];
+    if (examId) {
+      sql += ' AND s.exam_id = ?';
+      params.push(examId);
+    }
+    if (userId) {
+      sql += ' AND s.user_id = ?';
+      params.push(userId);
+    }
+
+    const expiredRows = await db.query(sql, params);
+    for (const row of expiredRows) {
+      try {
+        await autoSubmitSession(row.id);
+      } catch (e) {}
+    }
+  } catch (err) {
+    console.warn('Finalize expired sessions warning:', err.message);
+  }
+}
+
 async function getMyExams(req, res) {
   try {
     const userId = req.user.id;
+    await finalizeExpiredSessions({ userId });
 
     const exams = await db.query(
       `SELECT e.id, e.title, e.description, e.duration_minutes, e.start_time, e.end_time,
@@ -59,6 +93,14 @@ async function startExam(req, res) {
       });
     }
 
+    const qCountRows = await db.query('SELECT COUNT(*) as total FROM questions WHERE exam_id = ?', [examId]);
+    if (!qCountRows[0] || Number(qCountRows[0].total) === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ujian ini belum memiliki soal. Silakan hubungi penyelenggara.'
+      });
+    }
+
     let sessions = await db.query(
       'SELECT * FROM exam_sessions WHERE exam_id = ? AND user_id = ?',
       [examId, userId]
@@ -100,7 +142,8 @@ async function startExam(req, res) {
     }
 
     const startedAtTime = new Date(session.started_at).getTime();
-    const expireTime = startedAtTime + (exam.duration_minutes * 60 * 1000);
+    const durationExpireTime = startedAtTime + (exam.duration_minutes * 60 * 1000);
+    const expireTime = Math.min(durationExpireTime, endTime.getTime());
     const remainingSeconds = Math.max(0, Math.floor((expireTime - now.getTime()) / 1000));
 
     if (remainingSeconds <= 0) {
@@ -194,6 +237,12 @@ async function saveAnswers(req, res) {
     }
 
     const session = sessions[0];
+    if (Number(session.user_id) !== Number(req.user.id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Akses ditolak: Anda tidak berhak mengubah jawaban sesi ini.'
+      });
+    }
     if (session.status !== 'IN_PROGRESS') {
       return res.status(400).json({
         success: false,
@@ -224,6 +273,14 @@ async function saveAnswers(req, res) {
 async function submitExam(req, res) {
   try {
     const sessionId = req.params.id;
+    const sessions = await db.query('SELECT id, user_id FROM exam_sessions WHERE id = ?', [sessionId]);
+    if (sessions.length === 0) {
+      return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });
+    }
+    if (Number(sessions[0].user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Sesi ujian ini bukan milik Anda.' });
+    }
+
     const result = await autoSubmitSession(sessionId);
 
     return res.json({
@@ -319,5 +376,6 @@ module.exports = {
   startExam,
   saveAnswers,
   submitExam,
-  autoSubmitSession
+  autoSubmitSession,
+  finalizeExpiredSessions
 };

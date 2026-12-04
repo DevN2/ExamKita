@@ -460,18 +460,25 @@
         </section>
 
         <section id="view-exam-detail" class="app-view hidden max-w-6xl">
-          <div class="mb-4">
-            <button type="button" onclick="App.showView('view-penyelenggara-exams'); ExamManager.loadExams();"
-              class="text-xs font-semibold text-[#1967ab] hover:underline flex items-center gap-1.5 mb-1.5">
-              <i class="fa-solid fa-arrow-left"></i>
-              <span>Ujian dan Bank Soal / Kelola Soal</span>
-            </button>
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Kelola Soal</h2>
-            <div class="flex flex-wrap items-center gap-2.5 mt-1 text-xs text-slate-600">
-              <span id="detail-exam-title" class="font-semibold text-slate-800">Judul Ujian</span>
-              <span id="detail-exam-status-badge" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-[#1967ab] font-bold">Terjadwal</span>
-              <span id="detail-exam-meta" class="text-slate-500">Durasi: 60 Menit</span>
+          <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <button type="button" onclick="App.showView('view-penyelenggara-exams'); ExamManager.loadExams();"
+                class="text-xs font-semibold text-[#1967ab] hover:underline flex items-center gap-1.5 mb-1.5">
+                <i class="fa-solid fa-arrow-left"></i>
+                <span>Ujian dan Bank Soal / Kelola Soal</span>
+              </button>
+              <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Kelola Soal</h2>
+              <div class="flex flex-wrap items-center gap-2.5 mt-1 text-xs text-slate-600">
+                <span id="detail-exam-title" class="font-semibold text-slate-800">Judul Ujian</span>
+                <span id="detail-exam-status-badge" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-[#1967ab] font-bold">Terjadwal</span>
+                <span id="detail-exam-meta" class="text-slate-500">Durasi: 60 Menit</span>
+              </div>
             </div>
+            <button type="button" onclick="ExamManager.openEditExamModal(ExamManager.currentExamId)"
+              class="px-4 py-2 bg-white hover:bg-sky-50 text-[#1967ab] border border-[#1967ab]/40 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-colors">
+              <i class="fa-regular fa-pen-to-square"></i>
+              <span>Edit Jadwal</span>
+            </button>
           </div>
 
           <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm px-5 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-4">
@@ -944,7 +951,7 @@
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Password</label>
-          <input type="password" id="user-password" required class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-[#1967ab] outline-none">
+          <input type="password" id="user-password" required minlength="4" placeholder="Minimal 4 karakter" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-[#1967ab] outline-none">
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Peran</label>
@@ -995,10 +1002,11 @@
   <div id="modal-create-exam" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
       <div class="px-6 py-4 examkita-blue-gradient text-white flex justify-between items-center">
-        <h3 class="font-bold text-base">Buat Jadwal Ujian Baru</h3>
+        <h3 id="modal-exam-title" class="font-bold text-base">Buat Jadwal Ujian Baru</h3>
         <button type="button" onclick="ExamManager.closeCreateExamModal()" class="text-white/80 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form id="form-create-exam" onsubmit="ExamManager.handleCreateExam(event)" class="p-6 space-y-4">
+        <input type="hidden" id="exam-edit-id" value="">
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Judul Ujian</label>
           <input type="text" id="exam-title" required class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-[#1967ab] outline-none" placeholder="Contoh: UTS Rekayasa Perangkat Lunak">
@@ -1012,10 +1020,14 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">Durasi (Menit)</label>
             <input type="number" id="exam-duration" value="60" min="5" required class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-[#1967ab] outline-none">
           </div>
-          <div class="flex items-center pt-5">
-            <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer font-medium">
+          <div class="flex flex-col justify-center gap-2 pt-4">
+            <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer font-medium">
               <input type="checkbox" id="exam-shuffle" class="w-4 h-4 text-[#1967ab] rounded">
               <span>Acak Urutan Soal</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer font-medium">
+              <input type="checkbox" id="exam-shuffle-choices" class="w-4 h-4 text-[#1967ab] rounded">
+              <span>Acak Pilihan Jawaban</span>
             </label>
           </div>
         </div>
@@ -1031,7 +1043,7 @@
         </div>
         <div class="pt-2 flex justify-end gap-2">
           <button type="button" onclick="ExamManager.closeCreateExamModal()" class="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold">Batal</button>
-          <button type="submit" class="px-5 py-2 examkita-btn-primary rounded-xl text-xs font-bold shadow-sm">Simpan Jadwal</button>
+          <button type="submit" id="btn-save-exam" class="px-5 py-2 examkita-btn-primary rounded-xl text-xs font-bold shadow-sm">Simpan Jadwal</button>
         </div>
       </form>
     </div>

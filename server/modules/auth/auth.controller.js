@@ -59,15 +59,25 @@ async function login(req, res) {
 
 async function register(req, res) {
   try {
-    const { name, email, password, role } = req.body;
-    if (!name || !email || !password) {
+    const rawName = String(req.body.name || '').trim();
+    const rawEmail = String(req.body.email || '').trim().toLowerCase();
+    const rawPassword = String(req.body.password || '');
+
+    if (!rawName || !rawEmail || !rawPassword) {
       return res.status(400).json({
         success: false,
         message: 'Nama, email, dan password wajib diisi.'
       });
     }
 
-    const existing = await db.query('SELECT id FROM users WHERE email = ?', [email]);
+    if (rawPassword.trim().length < 4) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password minimal 4 karakter.'
+      });
+    }
+
+    const existing = await db.query('SELECT id FROM users WHERE email = ?', [rawEmail]);
     if (existing.length > 0) {
       return res.status(400).json({
         success: false,
@@ -76,12 +86,12 @@ async function register(req, res) {
     }
 
     await db.ensurePlainPasswordColumn();
-    const userRole = ['ADMIN', 'PENYELENGGARA', 'PESERTA'].includes(role) ? role : 'PESERTA';
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const userRole = 'PESERTA';
+    const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
     const result = await db.query(
       'INSERT INTO users (name, email, password, plain_password, role) VALUES (?, ?, ?, ?, ?)',
-      [name, email, hashedPassword, password, userRole]
+      [rawName, rawEmail, hashedPassword, rawPassword, userRole]
     );
 
     return res.status(201).json({
@@ -89,8 +99,8 @@ async function register(req, res) {
       message: 'Registrasi akun berhasil.',
       data: {
         id: result.insertId,
-        name,
-        email,
+        name: rawName,
+        email: rawEmail,
         role: userRole
       }
     });

@@ -78,10 +78,12 @@ const PesertaResults = {
               ? '<span class="text-slate-500 font-medium">Dinilai</span>'
               : `${Math.round(Number(r.essay_score || 0))}/${Math.round(Number(r.essay_max))}`;
           }
-          const totalCell = r.final_score !== null && r.final_score !== undefined ? Math.round(Number(r.final_score)) : '-';
+          const isGraded = r.status === 'GRADED';
+          const totalCell = isGraded && r.final_score !== null && r.final_score !== undefined
+            ? Math.round(Number(r.final_score))
+            : '-';
           const predicate = this.computePredicate(r.final_score, r.status);
           const predicateBadge = this.renderPredicateBadge(predicate);
-          const isGraded = r.status === 'GRADED';
           const statusBadge = isGraded
             ? '<span class="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#d4f5dd] text-[#15803d]">Selesai</span>'
             : '<span class="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#fef3c7] text-[#a16207]">Menunggu esai</span>';
@@ -89,7 +91,7 @@ const PesertaResults = {
           return `
             <tr class="hover:bg-slate-50/70 transition-colors">
               <td class="py-4 pr-4">
-                <div class="font-bold text-slate-900">${r.exam_title}</div>
+                <div class="font-bold text-slate-900">${App.escapeHtml(r.exam_title)}</div>
                 <div class="text-xs text-slate-400 mt-0.5">EX-${String(r.exam_id).padStart(3, '0')} • ${new Date(r.submitted_at).toLocaleString('id-ID')}</div>
               </td>
               <td class="py-4 px-4 text-center font-medium text-slate-700">${pgCell}</td>

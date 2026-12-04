@@ -39,6 +39,13 @@ const ReportManager = {
       }
 
       if (exams.length === 0) {
+        this.currentExamId = null;
+        this.currentExam = null;
+        this.currentSessions = [];
+        const metaEl = document.getElementById('report-exam-meta');
+        if (metaEl) metaEl.innerText = 'Belum ada ujian yang tersedia.';
+        const printTitle = document.getElementById('report-print-title');
+        if (printTitle) printTitle.innerText = '';
         document.getElementById('report-table-body').innerHTML =
           '<tr><td colspan="6" class="text-center py-8 text-slate-400 text-xs">Belum ada ujian yang tersedia.</td></tr>';
         return;
@@ -96,15 +103,17 @@ const ReportManager = {
           const essayStr = Number(s.essay_max) > 0
             ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`)
             : '-';
-          const totalStr = s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-';
+          const totalStr = s.status === 'GRADED' && s.final_score !== null && s.final_score !== undefined
+            ? Math.round(Number(s.final_score))
+            : '-';
           const predikat = this.computePredicate(s.final_score, s.status);
           const vCount = Number(s.violation_count || 0);
 
           return `
             <tr class="hover:bg-slate-50/70">
               <td class="py-3.5 pr-4">
-                <div class="font-bold text-[#1967ab]">${s.student_name}</div>
-                <div class="text-xs text-slate-400">${s.student_email}</div>
+                <div class="font-bold text-[#1967ab]">${App.escapeHtml(s.student_name)}</div>
+                <div class="text-xs text-slate-400">${App.escapeHtml(s.student_email)}</div>
               </td>
               <td class="py-3.5 px-4 text-center text-slate-700 font-medium">${pgStr}</td>
               <td class="py-3.5 px-4 text-center text-slate-700 font-medium">${essayStr}</td>
@@ -132,7 +141,7 @@ const ReportManager = {
         'Email': s.student_email,
         'PG': Number(s.pg_max) > 0 ? `${Math.round(Number(s.pg_score || 0))}/${Math.round(Number(s.pg_max))}` : '-',
         'Esai': Number(s.essay_max) > 0 ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`) : '-',
-        'Nilai Akhir': s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-',
+        'Nilai Akhir': s.status === 'GRADED' && s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-',
         'Predikat': this.computePredicate(s.final_score, s.status),
         'Pelanggaran': Number(s.violation_count || 0),
         'Status': s.status
@@ -165,12 +174,14 @@ const ReportManager = {
         const essayStr = Number(s.essay_max) > 0
           ? (Number(s.ungraded_essay_count) > 0 ? 'Belum dinilai' : `${Math.round(Number(s.essay_score || 0))}/${Math.round(Number(s.essay_max))}`)
           : '-';
-        const totalStr = s.final_score !== null && s.final_score !== undefined ? Math.round(Number(s.final_score)) : '-';
+        const totalStr = s.status === 'GRADED' && s.final_score !== null && s.final_score !== undefined
+          ? Math.round(Number(s.final_score))
+          : '-';
         const predikat = this.computePredicate(s.final_score, s.status);
         return `
           <tr>
             <td>${idx + 1}</td>
-            <td><strong>${s.student_name}</strong><br><small>${s.student_email}</small></td>
+            <td><strong>${App.escapeHtml(s.student_name)}</strong><br><small>${App.escapeHtml(s.student_email)}</small></td>
             <td style="text-align:center">${pgStr}</td>
             <td style="text-align:center">${essayStr}</td>
             <td style="text-align:center"><strong>${totalStr}</strong></td>
@@ -186,12 +197,13 @@ const ReportManager = {
       return;
     }
 
+    const safeTitle = App.escapeHtml(this.currentExam.title);
     printWin.document.write(`
       <!DOCTYPE html>
       <html lang="id">
       <head>
         <meta charset="UTF-8">
-        <title>Laporan Hasil Ujian - ${this.currentExam.title}</title>
+        <title>Laporan Hasil Ujian - ${safeTitle}</title>
         <style>
           body { font-family: Arial, sans-serif; color: #0f172a; padding: 28px; }
           h1 { font-size: 20px; margin: 0 0 4px; color: #134c82; }
@@ -203,7 +215,7 @@ const ReportManager = {
         </style>
       </head>
       <body>
-        <h1>Laporan Hasil Ujian — ${this.currentExam.title}</h1>
+        <h1>Laporan Hasil Ujian — ${safeTitle}</h1>
         <p>ExamKita (Edulock) • Dicetak pada ${new Date().toLocaleString('id-ID')}</p>
         <table>
           <thead>

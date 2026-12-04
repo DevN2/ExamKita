@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../../db/db');
 const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
+const { finalizeExpiredSessions } = require('../ujian/ujian.controller');
 
 async function getSessionScore(req, res) {
   try {
@@ -9,7 +10,7 @@ async function getSessionScore(req, res) {
     const sessionId = req.params.id;
 
     const sessions = await db.query(
-      `SELECT s.*, e.title as exam_title, u.name as student_name, u.email as student_email
+      `SELECT s.*, e.title as exam_title, e.created_by as exam_created_by, u.name as student_name, u.email as student_email
        FROM exam_sessions s
        JOIN exams e ON s.exam_id = e.id
        JOIN users u ON s.user_id = u.id
@@ -22,6 +23,9 @@ async function getSessionScore(req, res) {
     }
 
     const session = sessions[0];
+    if (req.user.role === 'PENYELENGGARA' && Number(session.exam_created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
 
     const answers = await db.query(
       `SELECT q.id as question_id, q.question_text, q.question_type, q.weight,
@@ -96,9 +100,10 @@ async function gradeEssayAnswer(req, res) {
     let answers = [];
     if (answerId && answerId !== '0' && answerId !== 'null') {
       answers = await db.query(
-        `SELECT a.*, q.weight, q.exam_id, s.id as session_id, s.user_id
+        `SELECT a.*, q.weight, q.exam_id, e.created_by as exam_created_by, s.id as session_id, s.user_id
          FROM answers a
          JOIN questions q ON a.question_id = q.id
+         JOIN exams e ON q.exam_id = e.id
          JOIN exam_sessions s ON a.session_id = s.id
          WHERE a.id = ?`,
         [answerId]
@@ -108,18 +113,21 @@ async function gradeEssayAnswer(req, res) {
     let targetAnswerId = answers.length > 0 ? answers[0].id : null;
     let sessionId;
     let examId;
+    let examCreatedBy;
     let studentUserId;
     let questionWeight;
 
     if (answers.length > 0) {
       sessionId = answers[0].session_id;
       examId = answers[0].exam_id;
+      examCreatedBy = answers[0].exam_created_by;
       studentUserId = answers[0].user_id;
       questionWeight = answers[0].weight;
     } else if (session_id && question_id) {
       const meta = await db.query(
-        `SELECT s.id as session_id, s.exam_id, s.user_id, q.weight
+        `SELECT s.id as session_id, s.exam_id, e.created_by as exam_created_by, s.user_id, q.weight
          FROM exam_sessions s
+         JOIN exams e ON s.exam_id = e.id
          JOIN questions q ON q.id = ? AND q.exam_id = s.exam_id
          WHERE s.id = ?`,
         [question_id, session_id]
@@ -129,8 +137,13 @@ async function gradeEssayAnswer(req, res) {
       }
       sessionId = meta[0].session_id;
       examId = meta[0].exam_id;
+      examCreatedBy = meta[0].exam_created_by;
       studentUserId = meta[0].user_id;
       questionWeight = meta[0].weight;
+
+      if (req.user.role === 'PENYELENGGARA' && Number(examCreatedBy) !== Number(req.user.id)) {
+        return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+      }
 
       if (numericScore > questionWeight) {
         return res.status(400).json({
@@ -152,6 +165,10 @@ async function gradeEssayAnswer(req, res) {
       targetAnswerId = inserted[0] ? inserted[0].id : null;
     } else {
       return res.status(404).json({ success: false, message: 'Jawaban tidak ditemukan.' });
+    }
+
+    if (req.user.role === 'PENYELENGGARA' && Number(examCreatedBy) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
     }
 
     if (numericScore > questionWeight) {
@@ -201,12 +218,13 @@ async function gradeEssayAnswer(req, res) {
 
     const calculatedFinalScore = totalWeight > 0 ? Math.round((earnedPoints / totalWeight) * 100) : 0;
     const newStatus = anyUngradedEssay ? 'UNDER_REVIEW' : 'GRADED';
+    const storedFinalScore = anyUngradedEssay ? null : calculatedFinalScore;
 
     await db.query(
       `UPDATE exam_sessions 
        SET final_score = ?, status = ?
        WHERE id = ?`,
-      [calculatedFinalScore, newStatus, sessionId]
+      [storedFinalScore, newStatus, sessionId]
     );
 
     const updatePayload = {
@@ -214,7 +232,7 @@ async function gradeEssayAnswer(req, res) {
       sessionId,
       userId: studentUserId,
       status: newStatus,
-      finalScore: calculatedFinalScore
+      finalScore: storedFinalScore
     };
     emitToExam(examId, 'session:update', updatePayload);
     emitGlobal('session:update', updatePayload);
@@ -225,7 +243,7 @@ async function gradeEssayAnswer(req, res) {
       data: {
         answerId: targetAnswerId,
         sessionStatus: newStatus,
-        finalScore: calculatedFinalScore
+        finalScore: storedFinalScore
       }
     });
   } catch (error) {
@@ -243,6 +261,11 @@ async function exportExamReport(req, res) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
     const exam = exams[0];
+    if (req.user.role === 'PENYELENGGARA' && Number(exam.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
+
+    await finalizeExpiredSessions({ examId });
 
     const results = await db.query(
       `SELECT s.id, u.name as student_name, u.email as student_email, s.status,
@@ -280,6 +303,7 @@ async function exportExamReport(req, res) {
 async function getMyResults(req, res) {
   try {
     const userId = req.user.id;
+    await finalizeExpiredSessions({ userId });
 
     const results = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,
@@ -327,7 +351,7 @@ async function deleteSession(req, res) {
     const sessionId = req.params.id;
 
     const sessions = await db.query(
-      'SELECT id, exam_id, user_id, status FROM exam_sessions WHERE id = ?',
+      'SELECT s.id, s.exam_id, s.user_id, s.status, e.created_by FROM exam_sessions s JOIN exams e ON s.exam_id = e.id WHERE s.id = ?',
       [sessionId]
     );
 
@@ -339,6 +363,12 @@ async function deleteSession(req, res) {
     }
 
     const session = sessions[0];
+    if (req.user.role === 'PENYELENGGARA' && Number(session.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Akses ditolak: Anda bukan pembuat ujian ini.'
+      });
+    }
 
     await db.ensureViolationImageColumn();
 

@@ -9,6 +9,7 @@ dotenv.config();
 
 const db = require('./db/db');
 const { initSocket } = require('./sockets/monitoring');
+const { startCaptureCleanupScheduler } = require('./utils/capture-cleanup');
 
 const authRoutes = require('./modules/auth/auth.routes');
 const usersRoutes = require('./modules/users/users.routes');
@@ -64,5 +65,8 @@ server.listen(PORT, async () => {
   console.log(`🌐 Buka di browser: http://localhost:${PORT}`);
   console.log('====================================================');
 
-  await db.testConnection();
+  const connected = await db.testConnection();
+  if (connected) {
+    startCaptureCleanupScheduler();
+  }
 });

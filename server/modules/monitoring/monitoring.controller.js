@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../../db/db');
 const { emitToExam } = require('../../sockets/monitoring');
+const { finalizeExpiredSessions } = require('../ujian/ujian.controller');
 
 function writeCaptureImage(sessionId, prefix, imageBase64) {
   const base64Data = String(imageBase64 || '').replace(/^data:image\/\w+;base64,/, '');
@@ -45,6 +46,9 @@ async function reportViolation(req, res) {
     }
 
     const session = sessions[0];
+    if (req.user && req.user.role === 'PESERTA' && Number(session.user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Sesi bukan milik Anda.' });
+    }
     const timestamp = occurredAt ? new Date(occurredAt) : new Date();
     let imageUrl = null;
     if (imageBase64) {
@@ -102,9 +106,12 @@ async function saveCapture(req, res) {
       return res.status(400).json({ success: false, message: 'Data gambar wajib disertakan.' });
     }
 
-    const sessions = await db.query('SELECT exam_id FROM exam_sessions WHERE id = ?', [sessionId]);
+    const sessions = await db.query('SELECT exam_id, user_id FROM exam_sessions WHERE id = ?', [sessionId]);
     if (sessions.length === 0) {
       return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });
+    }
+    if (req.user && req.user.role === 'PESERTA' && Number(sessions[0].user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Sesi bukan milik Anda.' });
     }
     const examId = sessions[0].exam_id;
 
@@ -145,6 +152,11 @@ async function getExamMonitoring(req, res) {
     if (exams.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
+    if (req.user.role === 'PENYELENGGARA' && Number(exams[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
+
+    await finalizeExpiredSessions({ examId });
 
     const sessions = await db.query(
       `SELECT s.id as session_id, s.status, s.started_at, s.submitted_at, s.final_score,

@@ -46,12 +46,18 @@ const API = {
         headers
       });
 
-      const contentType = response.headers.get('content-type');
-      if (contentType && (contentType.includes('text/csv') || contentType.includes('application/octet-stream'))) {
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && (contentType.includes('text/csv') || contentType.includes('application/octet-stream'))) {
         return response.blob();
       }
 
-      const data = await response.json();
+      let data = {};
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const rawText = await response.text();
+        data = { message: rawText && rawText.length < 200 ? rawText : `Permintaan gagal (HTTP ${response.status}).` };
+      }
 
       if (!response.ok) {
         if (response.status === 401) {

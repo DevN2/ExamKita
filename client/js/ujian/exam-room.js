@@ -7,6 +7,8 @@ const ExamRoom = {
   currentIndex: 0,
   timerInterval: null,
   remainingSeconds: 0,
+  examEndTimestamp: 0,
+  lastFocusViolationAt: 0,
   autosaveInterval: null,
   captureInterval: null,
   webcamStream: null,
@@ -51,23 +53,24 @@ const ExamRoom = {
 
       this.sessionId = session.id;
       this.examId = exam.id;
-      const shouldShuffleChoices = !exam.shuffle_choices && localStorage.getItem(`examkita_shuffle_choices_${exam.id}`) === '1';
-      this.questions = (questions || []).map((q) => {
-        if (shouldShuffleChoices && q.question_type === 'MULTIPLE_CHOICE' && Array.isArray(q.choices)) {
-          return { ...q, choices: [...q.choices].sort(() => Math.random() - 0.5) };
-        }
-        return q;
-      });
+      this.questions = questions || [];
       this.answers = answers || {};
       this.flaggedQuestions = new Set();
       this.currentIndex = 0;
       this.remainingSeconds = session.remaining_seconds;
+      this.examEndTimestamp = Date.now() + (Number(session.remaining_seconds || 0) * 1000);
+      this.lastFocusViolationAt = 0;
       this.violationCount = Number(session.violation_count || 0);
       this.isSubmitted = false;
       this.lookAwayCounter = 0;
       this.lookingAwayConsecutiveFrames = 0;
       this.noFaceConsecutiveFrames = 0;
       this.isGazeFrozen = false;
+
+      const timerEl = document.getElementById('room-timer');
+      if (timerEl) {
+        timerEl.classList.remove('text-amber-300', 'animate-pulse');
+      }
 
       const vBadge = document.getElementById('room-violation-badge');
       if (vBadge) {
@@ -197,6 +200,7 @@ const ExamRoom = {
 
     const timerEl = document.getElementById('room-timer');
     const updateDisplay = () => {
+      this.remainingSeconds = Math.max(0, Math.ceil((this.examEndTimestamp - Date.now()) / 1000));
       const m = Math.floor(this.remainingSeconds / 60);
       const s = this.remainingSeconds % 60;
       timerEl.innerText = `${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
@@ -208,8 +212,6 @@ const ExamRoom = {
       if (this.remainingSeconds <= 0) {
         clearInterval(this.timerInterval);
         this.submitExam(true);
-      } else {
-        this.remainingSeconds--;
       }
     };
 
@@ -285,7 +287,13 @@ const ExamRoom = {
     const mediaContainer = document.getElementById('room-q-media');
     if (q.media_url) {
       mediaContainer.classList.remove('hidden');
-      mediaContainer.innerHTML = `<img src="${q.media_url}" class="rounded-lg max-h-56 mx-auto border border-slate-200 object-contain shadow-sm" alt="Soal Media">`;
+      if (q.media_type === 'audio') {
+        mediaContainer.innerHTML = `<audio controls src="${q.media_url}" class="w-full max-w-md mx-auto"></audio>`;
+      } else if (q.media_type === 'video') {
+        mediaContainer.innerHTML = `<video controls src="${q.media_url}" class="rounded-lg max-h-64 mx-auto border border-slate-200 shadow-sm"></video>`;
+      } else {
+        mediaContainer.innerHTML = `<img src="${q.media_url}" class="rounded-lg max-h-56 mx-auto border border-slate-200 object-contain shadow-sm" alt="Soal Media">`;
+      }
     } else {
       mediaContainer.classList.add('hidden');
       mediaContainer.innerHTML = '';
@@ -293,6 +301,7 @@ const ExamRoom = {
 
     const inputArea = document.getElementById('room-q-input-area');
     const savedAns = this.answers[q.id] || '';
+    const esc = (v) => (typeof App !== 'undefined' && App.escapeHtml ? App.escapeHtml(v) : String(v || ''));
 
     if (q.question_type === 'MULTIPLE_CHOICE') {
       const choices = Array.isArray(q.choices) ? q.choices : [];
@@ -302,16 +311,17 @@ const ExamRoom = {
             .map(
               (c, cIdx) => {
                 const displayLetter = String.fromCharCode(65 + cIdx);
+                const safeKey = esc(c.key);
                 return `
             <label class="flex items-center gap-3.5 p-4 rounded-xl border cursor-pointer transition-all ${
               savedAns === c.key ? 'bg-[#eef5fc] border-[#1967ab] text-slate-900 shadow-sm' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800'
             }">
-              <input type="radio" name="mc-choice" value="${c.key}" ${savedAns === c.key ? 'checked' : ''}
-                onchange="ExamRoom.handleAnswerChange(${q.id}, '${c.key}')" class="w-4 h-4 accent-[#1967ab]">
+              <input type="radio" name="mc-choice" value="${safeKey}" ${savedAns === c.key ? 'checked' : ''}
+                onchange="ExamRoom.handleAnswerChange(${q.id}, '${safeKey}')" class="w-4 h-4 accent-[#1967ab]">
               <span class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs border ${
                 savedAns === c.key ? 'bg-[#1967ab] text-white border-[#1967ab]' : 'bg-[#eef4fa] text-[#1967ab] border-sky-200'
               }">${displayLetter}</span>
-              <span class="text-sm font-medium leading-snug">${c.text}</span>
+              <span class="text-sm font-medium leading-snug">${esc(c.text)}</span>
             </label>
           `;
               }
@@ -326,7 +336,7 @@ const ExamRoom = {
           <textarea id="essay-answer-box" rows="6"
             oninput="ExamRoom.handleAnswerChange(${q.id}, this.value)"
             class="w-full text-sm p-3.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all font-sans"
-            placeholder="Ketik jawaban lengkap Anda di sini...">${savedAns}</textarea>
+            placeholder="Ketik jawaban lengkap Anda di sini...">${esc(savedAns)}</textarea>
         </div>
       `;
     }
@@ -755,14 +765,23 @@ const ExamRoom = {
 
     document.onvisibilitychange = () => {
       if (document.hidden && !this.isSubmitted) {
-        this.reportViolation('TAB_LEFT', 'Peserta terdeteksi berpindah ke tab lain.');
+        const now = Date.now();
+        this.showScreenshotShield();
+        if (now - this.lastFocusViolationAt > 1500) {
+          this.lastFocusViolationAt = now;
+          this.reportViolation('TAB_LEFT', 'Peserta terdeteksi berpindah ke tab lain.');
+        }
       }
     };
 
     window.onblur = () => {
       if (!this.isSubmitted) {
+        const now = Date.now();
         this.showScreenshotShield();
-        this.reportViolation('WINDOW_BLUR', 'Peserta membuka jendela / aplikasi lain.');
+        if (now - this.lastFocusViolationAt > 1500) {
+          this.lastFocusViolationAt = now;
+          this.reportViolation('WINDOW_BLUR', 'Peserta membuka jendela / aplikasi lain.');
+        }
       }
     };
 
@@ -790,7 +809,8 @@ const ExamRoom = {
     if (!container) return;
 
     const user = (typeof API !== 'undefined' && API.getUser()) || {};
-    const label = `${user.name || 'PESERTA'} • ID:${user.id || '-'} • EDULOCK`;
+    const esc = (typeof App !== 'undefined' && App.escapeHtml) ? App.escapeHtml : (s) => String(s || '');
+    const label = `${esc(user.name || 'PESERTA')} • ID:${esc(user.id || '-')} • EDULOCK`;
 
     container.innerHTML = Array(24)
       .fill(`<span>${label}</span>`)
@@ -853,16 +873,99 @@ const ExamRoom = {
     if (this.isSubmitted) return;
 
     if (!isAuto) {
+      const unansweredNums = [];
+      const flaggedNums = [];
+      let answeredCount = 0;
+      let firstUnansweredIdx = -1;
+      let firstFlaggedIdx = -1;
+
+      this.questions.forEach((q, idx) => {
+        const val = this.answers[q.id];
+        const isAnswered = val !== undefined && val !== null && String(val).trim().length > 0;
+        if (isAnswered) {
+          answeredCount++;
+        } else {
+          unansweredNums.push(idx + 1);
+          if (firstUnansweredIdx === -1) firstUnansweredIdx = idx;
+        }
+        if (this.flaggedQuestions.has(q.id)) {
+          flaggedNums.push(idx + 1);
+          if (firstFlaggedIdx === -1) firstFlaggedIdx = idx;
+        }
+      });
+
+      const formatList = (nums) => {
+        if (nums.length <= 10) return nums.map((n) => `No. ${n}`).join(', ');
+        return nums.slice(0, 10).map((n) => `No. ${n}`).join(', ') + ` (+${nums.length - 10} lainnya)`;
+      };
+
+      const hasIssues = unansweredNums.length > 0 || flaggedNums.length > 0;
+      const firstIssueIdx = firstUnansweredIdx !== -1 ? firstUnansweredIdx : firstFlaggedIdx;
+      const jumpLabel = firstUnansweredIdx !== -1
+        ? `Cek Soal Kosong (No. ${firstUnansweredIdx + 1})`
+        : `Cek Soal Ragu (No. ${firstFlaggedIdx + 1})`;
+
+      const summaryHtml = `
+        <div class="text-left text-xs space-y-3">
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div class="text-lg font-black text-emerald-700">${answeredCount}</div>
+              <div class="text-[11px] font-semibold text-emerald-600">Terjawab</div>
+            </div>
+            <div class="p-2.5 rounded-xl ${unansweredNums.length > 0 ? 'bg-rose-50 border-rose-300' : 'bg-slate-50 border-slate-200'} border">
+              <div class="text-lg font-black ${unansweredNums.length > 0 ? 'text-rose-600' : 'text-slate-600'}">${unansweredNums.length}</div>
+              <div class="text-[11px] font-semibold ${unansweredNums.length > 0 ? 'text-rose-600' : 'text-slate-500'}">Kosong</div>
+            </div>
+            <div class="p-2.5 rounded-xl ${flaggedNums.length > 0 ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'} border">
+              <div class="text-lg font-black ${flaggedNums.length > 0 ? 'text-amber-600' : 'text-slate-600'}">${flaggedNums.length}</div>
+              <div class="text-[11px] font-semibold ${flaggedNums.length > 0 ? 'text-amber-600' : 'text-slate-500'}">Ragu-ragu</div>
+            </div>
+          </div>
+          ${
+            unansweredNums.length > 0
+              ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">
+                   <p class="font-bold"><i class="fa-solid fa-circle-exclamation mr-1"></i> ${unansweredNums.length} soal belum dijawab (kosong):</p>
+                   <p class="mt-1 font-medium">${formatList(unansweredNums)}</p>
+                 </div>`
+              : ''
+          }
+          ${
+            flaggedNums.length > 0
+              ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
+                   <p class="font-bold"><i class="fa-solid fa-flag mr-1"></i> ${flaggedNums.length} soal masih ditandai ragu-ragu:</p>
+                   <p class="mt-1 font-medium">${formatList(flaggedNums)}</p>
+                 </div>`
+              : ''
+          }
+          ${
+            !hasIssues
+              ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                   <i class="fa-solid fa-circle-check mr-1"></i> Semua ${this.questions.length} soal sudah terjawab dan tidak ada yang ragu-ragu.
+                 </div>`
+              : ''
+          }
+          <p class="text-slate-500 text-center">Ujian yang telah dikirim tidak dapat diubah kembali.</p>
+        </div>
+      `;
+
       const confirm = await Swal.fire({
-        title: 'Kumpulkan Ujian?',
-        text: 'Pastikan seluruh jawaban telah Anda periksa. Ujian yang telah dikirim tidak dapat diubah kembali.',
-        icon: 'question',
+        title: hasIssues ? 'Masih Ada Soal Kosong / Ragu!' : 'Kumpulkan Ujian?',
+        html: summaryHtml,
+        icon: hasIssues ? 'warning' : 'question',
         showCancelButton: true,
-        confirmButtonColor: '#10b981',
+        showDenyButton: hasIssues && firstIssueIdx !== -1,
+        confirmButtonColor: hasIssues ? '#d97706' : '#10b981',
+        denyButtonColor: '#1967ab',
         cancelButtonColor: '#64748b',
-        confirmButtonText: 'Ya, Kirim Sekarang',
+        confirmButtonText: hasIssues ? 'Tetap Kumpulkan' : 'Ya, Kirim Sekarang',
+        denyButtonText: jumpLabel,
         cancelButtonText: 'Periksa Lagi'
       });
+
+      if (confirm.isDenied && firstIssueIdx !== -1) {
+        this.jumpToQuestion(firstIssueIdx);
+        return;
+      }
 
       if (!confirm.isConfirmed) return;
     }
@@ -929,6 +1032,8 @@ const ExamRoom = {
       ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
     }
 
+    this.sessionId = null;
+    this.examId = null;
     this.isGazeFrozen = false;
     this.flaggedQuestions = new Set();
     const freezeOverlay = document.getElementById('room-gaze-freeze-overlay');
@@ -944,6 +1049,8 @@ const ExamRoom = {
     window.onpaste = null;
     window.oncut = null;
     window.onkeydown = null;
+    window.onkeyup = null;
+    window.onbeforeprint = null;
     document.onvisibilitychange = null;
     window.onblur = null;
     window.onbeforeunload = null;

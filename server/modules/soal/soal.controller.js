@@ -1,11 +1,19 @@
+const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const db = require('../../db/db');
-const { emitToExam } = require('../../sockets/monitoring');
+const { emitToExam, emitGlobal } = require('../../sockets/monitoring');
+const { finalizeExpiredSessions } = require('../ujian/ujian.controller');
+
+const MEDIA_DIR = path.join(__dirname, '../../uploads/media');
+const CAPTURES_DIR = path.join(__dirname, '../../uploads/captures');
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, path.join(__dirname, '../../uploads/media'));
+    if (!fs.existsSync(MEDIA_DIR)) {
+      fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    }
+    cb(null, MEDIA_DIR);
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
@@ -25,6 +33,60 @@ function formatDateTimeForMysql(val) {
     return `${s}:00`;
   }
   return s;
+}
+
+async function recalculateSubmittedExamSessions(examId) {
+  try {
+    const questions = await db.query('SELECT * FROM questions WHERE exam_id = ?', [examId]);
+    const sessions = await db.query(
+      "SELECT id, user_id, status FROM exam_sessions WHERE exam_id = ? AND status IN ('SUBMITTED', 'UNDER_REVIEW', 'GRADED')",
+      [examId]
+    );
+    if (sessions.length === 0) return;
+
+    for (const sess of sessions) {
+      const answers = await db.query('SELECT * FROM answers WHERE session_id = ?', [sess.id]);
+      const ansMap = {};
+      for (const a of answers) ansMap[a.question_id] = a;
+
+      let totalWeight = 0;
+      let earnedPoints = 0;
+      let anyUngradedEssay = false;
+
+      for (const q of questions) {
+        totalWeight += q.weight;
+        const ans = ansMap[q.id];
+        if (q.question_type === 'MULTIPLE_CHOICE') {
+          const isCorrect = (ans && ans.student_answer && q.correct_answer &&
+            String(ans.student_answer).trim().toUpperCase() === String(q.correct_answer).trim().toUpperCase()) ? 1 : 0;
+          if (ans && Number(ans.is_correct) !== isCorrect) {
+            await db.query('UPDATE answers SET is_correct = ? WHERE id = ?', [isCorrect, ans.id]);
+          }
+          if (isCorrect) earnedPoints += q.weight;
+        } else if (q.question_type === 'ESSAY') {
+          if (ans && ans.essay_score !== null && ans.essay_score !== undefined) {
+            earnedPoints += parseFloat(ans.essay_score);
+          } else {
+            anyUngradedEssay = true;
+          }
+        }
+      }
+
+      const newStatus = anyUngradedEssay ? 'UNDER_REVIEW' : 'GRADED';
+      const newFinalScore = anyUngradedEssay ? null : (totalWeight > 0 ? Math.round((earnedPoints / totalWeight) * 100) : 0);
+
+      await db.query(
+        'UPDATE exam_sessions SET status = ?, final_score = ? WHERE id = ?',
+        [newStatus, newFinalScore, sess.id]
+      );
+
+      const payload = { examId: Number(examId), sessionId: sess.id, userId: sess.user_id, status: newStatus, finalScore: newFinalScore };
+      emitToExam(examId, 'session:update', payload);
+      emitGlobal('session:update', payload);
+    }
+  } catch (err) {
+    console.warn('Recalculate exam sessions warning:', err.message);
+  }
 }
 
 async function createExam(req, res) {
@@ -72,6 +134,7 @@ async function createExam(req, res) {
 
 async function getExams(req, res) {
   try {
+    await finalizeExpiredSessions();
     let sql = `
       SELECT e.*, u.name as creator_name,
         (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) as question_count,
@@ -107,6 +170,9 @@ async function getExamById(req, res) {
     const exams = await db.query('SELECT * FROM exams WHERE id = ?', [id]);
     if (exams.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(exams[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
     }
 
     const questions = await db.query(
@@ -148,6 +214,9 @@ async function updateExam(req, res) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
     }
     const cur = existing[0];
+    if (req.user.role === 'PENYELENGGARA' && Number(cur.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
     const {
       title = cur.title,
       description = cur.description,
@@ -158,11 +227,20 @@ async function updateExam(req, res) {
       shuffle_choices = cur.shuffle_choices
     } = req.body;
 
+    if (new Date(end_time) <= new Date(start_time)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Waktu selesai ujian harus lebih lambat dari waktu mulai.'
+      });
+    }
+
+    const duration = parseInt(duration_minutes, 10) || cur.duration_minutes || 60;
+
     await db.query(
       `UPDATE exams 
        SET title = ?, description = ?, duration_minutes = ?, start_time = ?, end_time = ?, shuffle_questions = ?, shuffle_choices = ?
        WHERE id = ?`,
-      [title, description, duration_minutes, formatDateTimeForMysql(start_time), formatDateTimeForMysql(end_time), shuffle_questions ? 1 : 0, shuffle_choices ? 1 : 0, id]
+      [title, description, duration, formatDateTimeForMysql(start_time), formatDateTimeForMysql(end_time), shuffle_questions ? 1 : 0, shuffle_choices ? 1 : 0, id]
     );
 
     return res.json({ success: true, message: 'Data ujian berhasil diperbarui.' });
@@ -174,8 +252,47 @@ async function updateExam(req, res) {
 
 async function deleteExam(req, res) {
   try {
+    await db.ensureViolationImageColumn();
     const { id } = req.params;
+    const exams = await db.query('SELECT id, created_by FROM exams WHERE id = ?', [id]);
+    if (exams.length === 0) {
+      return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(exams[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
+
+    const mediaRows = await db.query('SELECT media_url FROM questions WHERE exam_id = ? AND media_url IS NOT NULL', [id]);
+    const captureRows = await db.query(
+      `SELECT c.image_url FROM captures c
+       JOIN exam_sessions s ON c.session_id = s.id
+       WHERE s.exam_id = ? AND c.image_url IS NOT NULL`,
+      [id]
+    );
+    const violationRows = await db.query(
+      `SELECT v.image_url FROM violations v
+       JOIN exam_sessions s ON v.session_id = s.id
+       WHERE s.exam_id = ? AND v.image_url IS NOT NULL`,
+      [id]
+    );
+
     await db.query('DELETE FROM exams WHERE id = ?', [id]);
+
+    mediaRows.forEach((row) => {
+      const fp = path.join(MEDIA_DIR, path.basename(row.media_url));
+      if (fs.existsSync(fp)) {
+        try { fs.unlinkSync(fp); } catch (e) {}
+      }
+    });
+
+    const captureFiles = new Set([...captureRows, ...violationRows].map((r) => path.basename(r.image_url)));
+    captureFiles.forEach((fname) => {
+      const fp = path.join(CAPTURES_DIR, fname);
+      if (fs.existsSync(fp)) {
+        try { fs.unlinkSync(fp); } catch (e) {}
+      }
+    });
+
     return res.json({ success: true, message: 'Ujian berhasil dihapus.' });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Gagal menghapus ujian.' });
@@ -186,6 +303,14 @@ async function addQuestion(req, res) {
   try {
     const { id } = req.params;
     const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
+
+    const examCheck = await db.query('SELECT id, created_by FROM exams WHERE id = ?', [id]);
+    if (examCheck.length === 0) {
+      return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(examCheck[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
 
     if (!question_text) {
       return res.status(400).json({ success: false, message: 'Teks soal wajib diisi.' });
@@ -199,6 +324,8 @@ async function addQuestion(req, res) {
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [id, question_text, type, parseInt(weight, 10) || 10, choicesJson, correct_answer || null, parseInt(order_index, 10) || 0]
     );
+
+    await recalculateSubmittedExamSessions(id);
 
     return res.status(201).json({
       success: true,
@@ -220,9 +347,12 @@ async function importQuestions(req, res) {
       return res.status(400).json({ success: false, message: 'Tidak ada data soal yang diimpor.' });
     }
 
-    const examCheck = await db.query('SELECT id FROM exams WHERE id = ?', [id]);
+    const examCheck = await db.query('SELECT id, created_by FROM exams WHERE id = ?', [id]);
     if (examCheck.length === 0) {
       return res.status(404).json({ success: false, message: 'Ujian tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(examCheck[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
     }
 
     let insertedCount = 0;
@@ -244,6 +374,8 @@ async function importQuestions(req, res) {
       insertedCount++;
     }
 
+    await recalculateSubmittedExamSessions(id);
+
     return res.status(201).json({
       success: true,
       message: `Berhasil mengimpor ${insertedCount} butir soal dari Excel.`,
@@ -258,9 +390,30 @@ async function importQuestions(req, res) {
 async function updateQuestion(req, res) {
   try {
     const { id } = req.params;
-    const { question_text, question_type, weight, choices, correct_answer, order_index } = req.body;
+    const existing = await db.query(
+      'SELECT q.*, e.created_by FROM questions q JOIN exams e ON q.exam_id = e.id WHERE q.id = ?',
+      [id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ success: false, message: 'Soal tidak ditemukan.' });
+    }
+    const cur = existing[0];
+    if (req.user.role === 'PENYELENGGARA' && Number(cur.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
+    const question_text = req.body.question_text !== undefined ? String(req.body.question_text).trim() : cur.question_text;
+    if (!question_text) {
+      return res.status(400).json({ success: false, message: 'Teks soal wajib diisi.' });
+    }
 
-    const choicesJson = choices ? (typeof choices === 'string' ? choices : JSON.stringify(choices)) : null;
+    const question_type = ['MULTIPLE_CHOICE', 'ESSAY'].includes(req.body.question_type)
+      ? req.body.question_type
+      : cur.question_type;
+    const weight = parseInt(req.body.weight, 10) || cur.weight || 10;
+    const choicesVal = req.body.choices !== undefined ? req.body.choices : cur.choices;
+    const choicesJson = choicesVal ? (typeof choicesVal === 'string' ? choicesVal : JSON.stringify(choicesVal)) : null;
+    const correct_answer = req.body.correct_answer !== undefined ? (req.body.correct_answer || null) : cur.correct_answer;
+    const order_index = req.body.order_index !== undefined ? (parseInt(req.body.order_index, 10) || 0) : (cur.order_index || 0);
 
     await db.query(
       `UPDATE questions 
@@ -268,6 +421,8 @@ async function updateQuestion(req, res) {
        WHERE id = ?`,
       [question_text, question_type, weight, choicesJson, correct_answer, order_index, id]
     );
+
+    await recalculateSubmittedExamSessions(cur.exam_id);
 
     return res.json({ success: true, message: 'Soal berhasil diperbarui.' });
   } catch (error) {
@@ -279,7 +434,24 @@ async function updateQuestion(req, res) {
 async function deleteQuestion(req, res) {
   try {
     const { id } = req.params;
+    const rows = await db.query(
+      'SELECT q.exam_id, q.media_url, e.created_by FROM questions q JOIN exams e ON q.exam_id = e.id WHERE q.id = ?',
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Soal tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(rows[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
     await db.query('DELETE FROM questions WHERE id = ?', [id]);
+    if (rows[0].media_url) {
+      const fp = path.join(MEDIA_DIR, path.basename(rows[0].media_url));
+      if (fs.existsSync(fp)) {
+        try { fs.unlinkSync(fp); } catch (e) {}
+      }
+    }
+    await recalculateSubmittedExamSessions(rows[0].exam_id);
     return res.json({ success: true, message: 'Soal berhasil dihapus.' });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Gagal menghapus soal.' });
@@ -291,6 +463,24 @@ async function uploadQuestionMedia(req, res) {
     const { id } = req.params;
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'File media tidak ditemukan.' });
+    }
+    const qRows = await db.query(
+      'SELECT q.id, q.media_url, e.created_by FROM questions q JOIN exams e ON q.exam_id = e.id WHERE q.id = ?',
+      [id]
+    );
+    if (qRows.length === 0) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      return res.status(404).json({ success: false, message: 'Soal tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(qRows[0].created_by) !== Number(req.user.id)) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
+    }
+    if (qRows[0].media_url) {
+      const oldFp = path.join(MEDIA_DIR, path.basename(qRows[0].media_url));
+      if (fs.existsSync(oldFp)) {
+        try { fs.unlinkSync(oldFp); } catch (e) {}
+      }
     }
 
     const fileUrl = `/uploads/media/${req.file.filename}`;
@@ -314,9 +504,15 @@ async function uploadQuestionMedia(req, res) {
 async function cancelSession(req, res) {
   try {
     const { id } = req.params;
-    const sessions = await db.query('SELECT * FROM exam_sessions WHERE id = ?', [id]);
+    const sessions = await db.query(
+      'SELECT s.*, e.created_by FROM exam_sessions s JOIN exams e ON s.exam_id = e.id WHERE s.id = ?',
+      [id]
+    );
     if (sessions.length === 0) {
       return res.status(404).json({ success: false, message: 'Sesi ujian tidak ditemukan.' });
+    }
+    if (req.user.role === 'PENYELENGGARA' && Number(sessions[0].created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak: Anda bukan pembuat ujian ini.' });
     }
 
     const session = sessions[0];

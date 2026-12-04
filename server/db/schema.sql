@@ -98,5 +98,6 @@ CREATE TABLE IF NOT EXISTS `system_settings` (
 INSERT INTO `system_settings` (`key_name`, `value`) VALUES
 ('AUTOSAVE_INTERVAL_SEC', '10'),
 ('CAPTURE_INTERVAL_SEC', '15'),
+('CAPTURE_RETENTION_DAYS', '3'),
 ('MAX_CONCURRENT_STUDENTS', '100')
 ON DUPLICATE KEY UPDATE `value`=`value`;

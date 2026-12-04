@@ -22,7 +22,19 @@ const LiveMonitor = {
 
       if (exams.length === 0) {
         this.currentExamId = null;
+        this.currentExamData = null;
+        this.sessionsData = [];
+        this.violationsData = [];
         document.getElementById('monitor-exam-title').innerText = 'Belum Ada Ujian';
+        const codeEl = document.getElementById('monitor-exam-code');
+        if (codeEl) codeEl.innerText = '-';
+        const metaEl = document.getElementById('monitor-exam-meta');
+        if (metaEl) metaEl.innerText = '';
+        ['stat-total-students', 'stat-active-students', 'stat-submitted-students', 'stat-violations-count'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = '0';
+        });
+        this.updateFilterCounts();
         document.getElementById('monitor-students-table-body').innerHTML =
           '<tr><td colspan="5" class="text-center py-8 text-slate-400">Belum ada ujian yang dibuat.</td></tr>';
         document.getElementById('monitor-violations-list').innerHTML =
@@ -217,8 +229,8 @@ const LiveMonitor = {
         return `
           <tr class="hover:bg-slate-50/80 transition-colors">
             <td class="py-3 pr-3">
-              <div class="font-bold text-[#1967ab]">${s.student_name}</div>
-              <div class="text-[11px] text-slate-400">${s.student_email}</div>
+              <div class="font-bold text-[#1967ab]">${App.escapeHtml(s.student_name)}</div>
+              <div class="text-[11px] text-slate-400">${App.escapeHtml(s.student_email)}</div>
             </td>
             <td class="py-3 px-3 text-center">
               <span class="inline-block min-w-[32px] px-2.5 py-0.5 rounded-md font-bold text-xs ${vBadgeClass}">${vCount}</span>
@@ -256,8 +268,8 @@ const LiveMonitor = {
             <span class="w-1 rounded-full ${barColor} shrink-0"></span>
             <div class="min-w-0">
               <p class="text-[10px] text-slate-400 font-medium">${timeStr}</p>
-              <p class="text-xs font-bold text-slate-900 truncate">${v.student_name}</p>
-              <p class="text-[11px] text-slate-600 truncate">${v.violation_type}${v.notes ? ' — ' + v.notes : ''}</p>
+              <p class="text-xs font-bold text-slate-900 truncate">${App.escapeHtml(v.student_name)}</p>
+              <p class="text-[11px] text-slate-600 truncate">${App.escapeHtml(v.violation_type)}${v.notes ? ' — ' + App.escapeHtml(v.notes) : ''}</p>
             </div>
           </li>
         `;
@@ -302,11 +314,13 @@ const LiveMonitor = {
       }
 
       const latestCap = (captures && captures[0]) || (summaryRow && summaryRow.latest_capture_url ? { image_url: summaryRow.latest_capture_url, captured_at: summaryRow.latest_capture_time, capture_type: 'WEBCAM' } : null);
+      const sessionAgeMs = session.started_at ? Date.now() - new Date(session.started_at).getTime() : 0;
+      const isOlderThan3Days = sessionAgeMs >= 3 * 24 * 60 * 60 * 1000;
       const capContainer = document.getElementById('review-latest-capture');
       if (capContainer) {
         capContainer.innerHTML = latestCap && latestCap.image_url
           ? `<img src="${latestCap.image_url}" onclick="LiveMonitor.previewCapture(this.src, 'Tangkapan Kamera Terbaru')" class="w-full h-full object-cover cursor-zoom-in" alt="Tangkapan Webcam">`
-          : '<div class="text-center text-slate-400 p-4"><i class="fa-solid fa-camera text-2xl mb-1 block"></i>Belum ada tangkapan kamera</div>';
+          : `<div class="text-center text-slate-400 p-4"><i class="fa-solid ${isOlderThan3Days ? 'fa-clock-rotate-left' : 'fa-camera'} text-2xl mb-1 block"></i>${isOlderThan3Days ? 'Foto kamera telah dihapus otomatis (>3 hari)' : 'Belum ada tangkapan kamera'}</div>`;
       }
 
       const capMeta = document.getElementById('review-capture-meta');
@@ -340,12 +354,18 @@ const LiveMonitor = {
           violationsContainer.innerHTML = violations
             .map((v) => {
               const thumb = v.image_url || null;
+              const occurredMs = v.occurred_at ? new Date(v.occurred_at).getTime() : 0;
+              const isExpiredPhoto = !thumb && occurredMs > 0 && (Date.now() - occurredMs >= 3 * 24 * 60 * 60 * 1000);
               const occurredText = new Date(v.occurred_at).toLocaleString('id-ID');
               const captionText = `${v.violation_type} (${occurredText})`.replace(/'/g, '');
               return `
                 <div class="p-3.5 rounded-xl border border-sky-200 bg-[#eef5fc]/60 flex flex-col sm:flex-row gap-3.5 items-start">
-                  <div class="w-full sm:w-40 aspect-video rounded-lg bg-[#0e4980] overflow-hidden shrink-0 flex items-center justify-center text-blue-200 text-[10px]">
-                    ${thumb ? `<img src="${thumb}" onclick="LiveMonitor.previewCapture(this.src, '${captionText}')" class="w-full h-full object-cover cursor-zoom-in" alt="Bukti">` : '<span><i class="fa-solid fa-camera-slash mr-1"></i>Tanpa Foto</span>'}
+                  <div class="w-full sm:w-40 aspect-video rounded-lg bg-[#0e4980] overflow-hidden shrink-0 flex items-center justify-center text-blue-200 text-[10px] text-center px-2">
+                    ${thumb
+                      ? `<img src="${thumb}" onclick="LiveMonitor.previewCapture(this.src, '${captionText}')" class="w-full h-full object-cover cursor-zoom-in" alt="Bukti">`
+                      : isExpiredPhoto
+                      ? '<span><i class="fa-solid fa-clock-rotate-left mr-1"></i>Foto Dihapus (&gt;3 Hari)</span>'
+                      : '<span><i class="fa-solid fa-camera-slash mr-1"></i>Tanpa Foto</span>'}
                   </div>
                   <div class="flex-1 min-w-0">
                     <p class="text-[11px] text-slate-400 font-medium">${occurredText}</p>
@@ -431,14 +451,17 @@ const LiveMonitor = {
           ? Number(data.sessionViolationCount)
           : Number(targetRow.violation_count || 0) + 1;
       }
-      this.violationsData.unshift({
-        id: data.id || Date.now(),
-        session_id: data.sessionId,
-        violation_type: data.type,
-        occurred_at: data.occurredAt || new Date().toISOString(),
-        notes: data.notes || '',
-        student_name: data.studentName || 'Peserta'
-      });
+      const alreadyInList = data.id && this.violationsData.some((v) => Number(v.id) === Number(data.id));
+      if (!alreadyInList) {
+        this.violationsData.unshift({
+          id: data.id || Date.now(),
+          session_id: data.sessionId,
+          violation_type: data.type,
+          occurred_at: data.occurredAt || new Date().toISOString(),
+          notes: data.notes || '',
+          student_name: data.studentName || 'Peserta'
+        });
+      }
       const statEl = document.getElementById('stat-violations-count');
       if (statEl) {
         const nextTotal = this.sessionsData.reduce((sum, s) => sum + Number(s.violation_count || 0), 0);

@@ -13,7 +13,7 @@ function authenticateToken(req, res, next) {
 
   jwt.verify(token, process.env.JWT_SECRET || 'supersecret_examkita_jwt_token_key_2026', (err, user) => {
     if (err) {
-      return res.status(403).json({
+      return res.status(401).json({
         success: false,
         message: 'Sesi kedaluwarsa atau token tidak valid. Silakan login kembali.'
       });
